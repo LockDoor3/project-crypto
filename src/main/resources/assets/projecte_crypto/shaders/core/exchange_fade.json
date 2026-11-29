@@ -1,0 +1,16 @@
+{
+  "blend": {
+    "func": "add",
+    "srcrgb": "srcalpha",
+    "dstrgb": "1-srcalpha",
+    "srcalpha": "one",
+    "dstalpha": "1-srcalpha"
+  },
+  "vertex": "projecte_crypto:exchange_fade",
+  "fragment": "projecte_crypto:exchange_fade",
+  "attributes": ["Position", "UV0"],
+  "samplers": [{"name": "Sampler0"}],
+  "uniforms": [
+    {"name": "ColorModulator", "type": "float", "count": 4, "values": [1, 1, 1, 1]}
+  ]
+}

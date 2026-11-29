@@ -1,0 +1,38 @@
+name: Bug report
+description: Report a reproducible problem in ProjectE Crypto Exchange
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For currency duplication, unintended administrative access, or private data exposure, follow the private reporting instructions in SECURITY.md at the repository root. Please redact tokens, addresses, player identifiers, and personal paths from public attachments.
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Include the mod, Minecraft, Forge and ProjectE versions.
+      placeholder: "ProjectE Crypto Exchange 1.0.0, Minecraft 1.20.1, Forge 47.4.28, ProjectE PE1.0.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Environment
+      options:
+        - Singleplayer
+        - Open to LAN
+        - Dedicated server
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps, actual result, and expected result
+      description: For market issues include the asset, trade mode and approximate time with time zone. For GUI issues include GUI Scale, language and font mode.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Redacted evidence
+      description: Add a relevant log excerpt or a screenshot if it helps reproduce the issue. Avoid uploading full worlds or private records.

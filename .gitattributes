@@ -1,0 +1,18 @@
+# Keep source and documentation consistent across platforms.
+* text=auto eol=lf
+/gradlew text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Preserve binary resources, including the Gradle Wrapper.
+*.jar binary !eol
+*.png binary !eol
+*.jpg binary !eol
+*.jpeg binary !eol
+*.webp binary !eol
+*.gif binary !eol
+*.ogg binary !eol
+*.wav binary !eol
+*.ttf binary !eol
+*.otf binary !eol
+*.zip binary !eol

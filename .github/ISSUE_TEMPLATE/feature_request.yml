@@ -1,0 +1,23 @@
+name: Feature request
+description: Propose an improvement to the exchange
+title: "[Feature] "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe the player or administrator workflow.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Suggested behavior
+      description: Include the expected outcome. For changes to balances, orders or server rules, mention the affected game modes.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or references
+      description: Add relevant alternatives or a mockup you can share.
