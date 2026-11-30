@@ -153,7 +153,7 @@ public final class ExchangeScreen extends Screen {
     private List<MarketAsset> drawerRows;
 
     ExchangeScreen(GUITransmutation parent) {
-        super(Component.literal("ProjectE Crypto Exchange"));
+        super(Component.literal("Project Crypto Exchange"));
         this.parent = parent;
         this.menu = parent.getMenu().containerId;
     }
@@ -1390,7 +1390,7 @@ public final class ExchangeScreen extends Screen {
         graphics.flush();
         graphics.blit(LOGO, x, y, 28, 28, 0F, 0F, 200, 200, 200, 200);
         if (window.width() >= 480) {
-            text(graphics, Component.literal("ProjectE"), x + 32, y + 4, 96, TEXT, true);
+            text(graphics, Component.literal("Project"), x + 32, y + 4, 96, TEXT, true);
             text(graphics, Component.literal("Crypto Exchange"), x + 32, y + 15, 87, VIOLET, true);
         }
         graphics.hLine(window.x() + 2, window.right() - 3, window.y() + 33, LINE);

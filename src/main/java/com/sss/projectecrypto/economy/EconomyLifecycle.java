@@ -76,7 +76,7 @@ public final class EconomyLifecycle {
             }
         } catch (IOException error) {
             // Continuing login with an older EMC snapshot would invalidate an acknowledged exchange.
-            throw new UncheckedIOException("Cannot verify ProjectE Crypto checkpoint for " + id, error);
+            throw new UncheckedIOException("Cannot verify Project Crypto checkpoint for " + id, error);
         }
     }
 

@@ -57,7 +57,7 @@ final class ExchangePreferences {
                 }
             }
         } catch (IOException | RuntimeException error) {
-            LogUtils.getLogger().warn("Could not read ProjectE Crypto client preferences", error);
+            LogUtils.getLogger().warn("Could not read Project Crypto client preferences", error);
         }
         return new ExchangePreferences();
     }
@@ -70,7 +70,7 @@ final class ExchangePreferences {
             Files.writeString(tmp, JSON.toJson(this));
             Files.move(tmp, file, ATOMIC_MOVE, REPLACE_EXISTING);
         } catch (IOException error) {
-            LogUtils.getLogger().warn("Could not save ProjectE Crypto client preferences", error);
+            LogUtils.getLogger().warn("Could not save Project Crypto client preferences", error);
         }
     }
 }

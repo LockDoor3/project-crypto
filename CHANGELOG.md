@@ -2,7 +2,7 @@
 
 ## 1.0.0
 
-Initial public release of ProjectE Crypto Exchange for Minecraft 1.20.1 and Forge.
+Initial public release of Project Crypto Exchange for Minecraft 1.20.1 and Forge.
 
 - Added the ProjectE Transmutation Table and Tablet exchange entry and the in-world EMC ↔ USDT economy.
 - Added spot trading, limit and conditional sells, isolated Long/Short futures up to 125×, Mark Price liquidation and position protection.

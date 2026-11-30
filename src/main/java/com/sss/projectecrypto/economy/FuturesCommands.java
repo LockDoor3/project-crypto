@@ -178,7 +178,7 @@ final class FuturesCommands {
                 throw new IllegalArgumentException("Position changed after preview");
             }
             var entry = ledger.closeFuture(session.owner(), position.id(), quote.price(), quote.markPrice());
-            LOG.info("ProjectE Crypto {} player={} position={} payout={}", entry.operation(), session.owner(),
+            LOG.info("Project Crypto {} player={} position={} payout={}", entry.operation(), session.owner(),
                     position.id(), plain(entry.amount()));
             session.economy().notify(session.owner(), position.asset(), entry.operation() == UsdtLedger.Operation.FUT_LIQUIDATE
                     ? "liquidated" : "position_closed", Component.literal(position.asset().name()));
@@ -199,7 +199,7 @@ final class FuturesCommands {
         var opened = ledger.openFuture(session.owner(), expected.id(), expected.asset(), expected.side(),
                 expected.leverage(), expected.margin(), quote.price(), preview.protection().stop(),
                 preview.protection().take());
-        LOG.info("ProjectE Crypto FUT_OPEN player={} position={} asset={}", session.owner(), opened.id(), opened.asset());
+        LOG.info("Project Crypto FUT_OPEN player={} position={} asset={}", session.owner(), opened.id(), opened.asset());
         return Component.translatable(PREFIX + "opened", summary(opened));
     }
 

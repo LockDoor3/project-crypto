@@ -205,7 +205,7 @@ final class EconomyCommands {
                 source.sendFailure(Component.translatable("command.projecte_crypto.market_unavailable", asset.name(),
                         economy.markets.status(asset, Instant.now()).name()));
             } else {
-                LOG.info("ProjectE Crypto spot {} {} player={} asset={} quantity={} settlement={}",
+                LOG.info("Project Crypto spot {} {} player={} asset={} quantity={} settlement={}",
                         buy ? "buy" : "sell", id, player, asset, plain(quantity), plain(settled));
                 source.sendSuccess(() -> Component.translatable(buy ? "command.projecte_crypto.spot_bought"
                         : "command.projecte_crypto.spot_sold", plain(quantity), asset.name(), plain(settled)), false);
@@ -228,7 +228,7 @@ final class EconomyCommands {
             if (error != null) {
                 reportError(source, error);
             } else {
-                LOG.info("ProjectE Crypto supply limit: source={}, asset={}, limit={}",
+                LOG.info("Project Crypto supply limit: source={}, asset={}, limit={}",
                         source.getTextName(), asset, plain(limit));
                 source.sendSuccess(() -> Component.translatable("command.projecte_crypto.spot_limit", asset.name(),
                         plain(limit)), true);
@@ -394,7 +394,7 @@ final class EconomyCommands {
             saved = source.getServer().getPlayerList().getPlayer(entry.player()) == player
                     && player.isAlive() && EmcCheckpoint.write(player, entry.id(), delta);
         } catch (IOException | RuntimeException error) {
-            LOG.error("ProjectE Crypto checkpoint {} requires recovery for {}", entry.id(), entry.player(), error);
+            LOG.error("Project Crypto checkpoint {} requires recovery for {}", entry.id(), entry.player(), error);
             reportError(source, error);
             return;
         }
@@ -405,7 +405,7 @@ final class EconomyCommands {
             if (error != null) {
                 reportError(source, error);
             } else if (saved) {
-                LOG.info("ProjectE Crypto {} operation {}: player={}, USDT={}, EMC delta={}",
+                LOG.info("Project Crypto {} operation {}: player={}, USDT={}, EMC delta={}",
                         entry.operation(), entry.id(), entry.player(), entry.amount().toPlainString(), delta);
                 showBalance(source, player.getDisplayName(), balance, false);
             } else {
@@ -451,7 +451,7 @@ final class EconomyCommands {
                 reportError(source, error);
                 return;
             }
-            LOG.info("ProjectE Crypto {} operation {}: source={}, target={}, amount={}",
+            LOG.info("Project Crypto {} operation {}: source={}, target={}, amount={}",
                     operation, request, source.getTextName(), player, amount.toPlainString());
             showBalance(source, name, balance, true);
         }));

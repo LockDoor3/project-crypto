@@ -35,7 +35,7 @@ public final class WorldEconomy {
     record TransferDraft(UUID id, UUID recipient, String recipientName, MarketAsset asset, TransferTerms terms, long expiresAt) {}
     private static final Logger LOG = LogUtils.getLogger();
     private final ExecutorService worker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
-            new ArrayBlockingQueue<>(128), job -> new Thread(job, "ProjectE Crypto storage"));
+            new ArrayBlockingQueue<>(128), job -> new Thread(job, "Project Crypto storage"));
     private final CompletableFuture<UsdtLedger> ready = new CompletableFuture<>();
     private UsdtLedger ledger;
     private final Set<MarketAsset> changedMarkets = EnumSet.noneOf(MarketAsset.class);
@@ -54,7 +54,7 @@ public final class WorldEconomy {
                 ledger = new UsdtLedger(path);
                 ready.complete(ledger);
             } catch (IOException | RuntimeException error) {
-                LOG.error("Could not open the ProjectE Crypto journal at {}", path, error);
+                LOG.error("Could not open the Project Crypto journal at {}", path, error);
                 ready.completeExceptionally(error);
             }
         });
@@ -98,7 +98,7 @@ public final class WorldEconomy {
         var results = storage.processFutures(asset, () -> markets.futuresMark(asset, Instant.now()),
                 () -> markets.futuresLast(asset, Instant.now()));
         for (var result : results) {
-            LOG.info("ProjectE Crypto {}: player={}, asset={}, position and price={}, payout or margin={}",
+            LOG.info("Project Crypto {}: player={}, asset={}, position and price={}, payout or margin={}",
                     result.operation(), result.player(), asset, result.details(), result.amount().toPlainString());
             String type = switch (result.operation()) {
                 case FUT_LIQUIDATE -> "liquidated";
@@ -171,7 +171,7 @@ public final class WorldEconomy {
                     }
                     result.complete(task.run(ledger));
                 } catch (IOException error) {
-                    LOG.error("ProjectE Crypto storage operation failed", error);
+                    LOG.error("Project Crypto storage operation failed", error);
                     result.completeExceptionally(error);
                 } catch (RuntimeException error) {
                     result.completeExceptionally(error);
@@ -199,7 +199,7 @@ public final class WorldEconomy {
                 ledger.close();
             }
         } catch (IOException error) {
-            LOG.error("Could not close the ProjectE Crypto journal", error);
+            LOG.error("Could not close the Project Crypto journal", error);
         } finally {
             if (interrupted) {
                 Thread.currentThread().interrupt();

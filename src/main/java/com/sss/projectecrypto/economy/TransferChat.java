@@ -59,7 +59,7 @@ final class TransferChat {
                         amount.movePointLeft(exponent).setScale(2, RoundingMode.DOWN).toPlainString())
                         .withStyle(style -> style.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
                                 Component.literal(exact))));
-        return Component.literal("[ProjectE Crypto] ").withStyle(ChatFormatting.AQUA)
+        return Component.literal("[Project Crypto] ").withStyle(ChatFormatting.AQUA)
                 .append(Component.translatable("chat.projecte_crypto.transfer_received",
                         display.withStyle(ChatFormatting.GREEN),
                         Component.literal(transfer.senderName()).withStyle(ChatFormatting.YELLOW))

@@ -1,10 +1,10 @@
 <p align="center"><strong>English</strong> · <a href="README_RU.md">Русский</a></p>
 
 <p align="center">
-  <img src="src/main/resources/logo.png" alt="ProjectE Crypto Exchange logo" width="160" height="160">
+  <img src="src/main/resources/logo.png" alt="Project Crypto Exchange logo" width="160" height="160">
 </p>
 
-<h1 align="center">ProjectE Crypto Exchange</h1>
+<h1 align="center">Project Crypto Exchange</h1>
 
 <p align="center">A virtual crypto exchange inside Minecraft, powered by ProjectE EMC and public market data.</p>
 
@@ -43,7 +43,7 @@ From a ProjectE Transmutation Table or Tablet, exchange EMC for in-game USDT, tr
 | Forge | **47.0.47 or newer in the 47.x series**. The project builds against **47.4.28**. |
 | Java | **17** |
 | ProjectE | A Forge build for Minecraft 1.20.1 with mod version **1.0.1 or newer, below 2**. The development dependency is **PE1.0.1**. |
-| ProjectE Crypto Exchange | **1.0.0** · `projecte_crypto-1.0.0.jar` |
+| Project Crypto Exchange | **1.0.0** · `projecte_crypto-1.0.0.jar` |
 
 Download dependencies from [Forge for Minecraft 1.20.1][forge] and [ProjectE on CurseForge][projecte]. Select files for **Minecraft 1.20.1**. Install ProjectE separately.
 
@@ -57,7 +57,7 @@ Download dependencies from [Forge for Minecraft 1.20.1][forge] and [ProjectE on 
 ### Dedicated server
 
 1. Prepare a Minecraft 1.20.1 Forge server running Java 17.
-2. Place ProjectE and ProjectE Crypto Exchange in the server’s `mods/` directory.
+2. Place ProjectE and Project Crypto Exchange in the server’s `mods/` directory.
 3. Install the same mod build and compatible ProjectE on each connecting client. The release uses exchange protocol **7**.
 4. Start the server and connect. The server needs outbound HTTPS access to Binance for live prices and CoinGecko for supply refreshes. The client renders the GUI and local coin artwork.
 
@@ -165,7 +165,7 @@ For example, admins can inspect a player with `/projecte_crypto inspect Alex`. A
 
 ## License and artwork
 
-Project code and documentation are licensed under the [MIT License](LICENSE), © 2026 SSS_Loc. Third-party artwork retains its own terms and brand rights. Details are in the [coin artwork notices](src/main/resources/META-INF/third-party/coin-artwork.md). The mod is independent of Minecraft, ProjectE, Binance and CoinGecko.
+Project code and documentation are licensed under the [MIT License](LICENSE), © 2026 SSS_Loc. Third-party artwork retains its own terms and brand rights. Details are in the [coin artwork notices](src/main/resources/META-INF/third-party/coin-artwork.md). Project Crypto Exchange is an independent, unofficial add-on for ProjectE, developed separately from the ProjectE team.
 
 [forge]: https://files.minecraftforge.net/net/minecraftforge/forge/index_1.20.1.html
 [projecte]: https://www.curseforge.com/minecraft/mc-mods/projecte

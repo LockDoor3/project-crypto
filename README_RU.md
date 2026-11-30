@@ -1,10 +1,10 @@
 <p align="center"><a href="README.md">English</a> · <strong>Русский</strong></p>
 
 <p align="center">
-  <img src="src/main/resources/logo.png" alt="Логотип ProjectE Crypto Exchange" width="160" height="160">
+  <img src="src/main/resources/logo.png" alt="Логотип Project Crypto Exchange" width="160" height="160">
 </p>
 
-<h1 align="center">ProjectE Crypto Exchange</h1>
+<h1 align="center">Project Crypto Exchange</h1>
 
 <p align="center">Виртуальная биржа в Minecraft с обменом EMC из ProjectE и публичными рыночными котировками.</p>
 
@@ -43,7 +43,7 @@
 | Forge | **От 47.0.47 в ветке 47.x**. В сборке проекта используется **47.4.28**. |
 | Java | **17** |
 | ProjectE | Версия **от 1.0.1, ниже 2** для Minecraft 1.20.1 и Forge. В разработке используется **PE1.0.1**. |
-| ProjectE Crypto Exchange | **1.0.0** · `projecte_crypto-1.0.0.jar` |
+| Project Crypto Exchange | **1.0.0** · `projecte_crypto-1.0.0.jar` |
 
 Скачай зависимости со страниц [Forge для Minecraft 1.20.1][forge] и [ProjectE на CurseForge][projecte]. Выбирай файлы для **Minecraft 1.20.1**. ProjectE устанавливается отдельно.
 
@@ -165,7 +165,7 @@ Binance даёт данные спота и USD-M фьючерсов, включ
 
 ## Лицензия и изображения
 
-Код и документация проекта распространяются по [MIT License](LICENSE), © 2026 SSS_Loc. Сторонние изображения сохраняют свои условия распространения. Подробности указаны в [описании источников изображений](src/main/resources/META-INF/third-party/coin-artwork.md). Мод является самостоятельным дополнением для ProjectE.
+Код и документация проекта распространяются по [MIT License](LICENSE), © 2026 SSS_Loc. Сторонние изображения сохраняют свои условия распространения. Подробности указаны в [описании источников изображений](src/main/resources/META-INF/third-party/coin-artwork.md). Project Crypto Exchange — независимый неофициальный аддон для ProjectE. Проект ведёт SSS_Loc независимо от разработчиков ProjectE.
 
 [forge]: https://files.minecraftforge.net/net/minecraftforge/forge/index_1.20.1.html
 [projecte]: https://www.curseforge.com/minecraft/mc-mods/projecte

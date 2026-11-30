@@ -70,7 +70,7 @@ public final class MarketData implements AutoCloseable {
     private final Duration quoteFreshness;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
     private final ScheduledThreadPoolExecutor worker = new ScheduledThreadPoolExecutor(5, job -> {
-        Thread thread = new Thread(job, "ProjectE Crypto markets");
+        Thread thread = new Thread(job, "Project Crypto markets");
         thread.setDaemon(true);
         return thread;
     });
