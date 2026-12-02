@@ -42,12 +42,12 @@ final class ChartTimeAxis {
         }
     }
 
-    record Tick(String label, int left, int width) {
+    record Tick(String label, int left, int width, int anchor) {
         int right() { return left + width; }
     }
 
     private record Candidate(Tick tick, boolean dayBoundary) {}
-    private record Layout(Object samples, Detail detail, Area plot, int shift, boolean modernFont, List<Tick> ticks) {}
+    private record Layout(Object samples, Detail detail, String interval, Area plot, int shift, boolean modernFont, List<Tick> ticks) {}
 
     private String language;
     private ZoneId zone;
@@ -56,11 +56,17 @@ final class ChartTimeAxis {
 
     List<Tick> ticks(Object samples, Detail detail, Area plot, int shift, int count, Long previous,
                      IntToLongFunction timestamp, IntUnaryOperator position, ExchangeChart.ChartText text) {
+        return ticks(samples, detail, plot, shift, count, previous, timestamp, position, text, null);
+    }
+
+    List<Tick> ticks(Object samples, Detail detail, Area plot, int shift, int count, Long previous,
+                     IntToLongFunction timestamp, IntUnaryOperator position, ExchangeChart.ChartText text, String interval) {
         updateFormats();
         if (layout != null && layout.samples() == samples && layout.detail() == detail && layout.plot().equals(plot)
-                && layout.shift() == shift && layout.modernFont() == text.modernFont()) return layout.ticks();
+                && java.util.Objects.equals(layout.interval(), interval) && layout.shift() == shift && layout.modernFont() == text.modernFont()) return layout.ticks();
 
         var candidates = new ArrayList<Candidate>(count);
+        int stride = interval == null ? 1 : tickStride(interval, (double) count * 76 / Math.max(1, plot.width()));
         LocalDate precedingDate = previous == null ? null : local(previous).toLocalDate();
         for (int sample = 0; sample < count; sample++) {
             ZonedDateTime value = local(timestamp.applyAsLong(sample));
@@ -69,6 +75,7 @@ final class ChartTimeAxis {
             precedingDate = currentDate;
             int anchor = position.applyAsInt(sample) + shift;
             if (anchor < plot.x() || anchor >= plot.right()) continue;
+            if (interval != null && !boundary && Math.floorMod(ordinal(value, interval), stride) != 0) continue;
             String label = format(value, detail, boundary);
             int width = text.width(label);
             if (boundary && width > plot.width()) {
@@ -77,7 +84,7 @@ final class ChartTimeAxis {
             }
             if (width <= plot.width()) {
                 int left = Math.max(plot.x(), Math.min(anchor - width / 2, plot.right() - width));
-                candidates.add(new Candidate(new Tick(label, left, width), boundary));
+                candidates.add(new Candidate(new Tick(label, left, width, anchor), boundary));
             }
         }
 
@@ -98,11 +105,39 @@ final class ChartTimeAxis {
         } else if (count > 0) {
             // The renderer scales the only label to fit an unusually narrow plot.
             String label = format(local(timestamp.applyAsLong(count / 2)), detail, false);
-            selected.add(new Tick(label, plot.x(), plot.width()));
+            int anchor = Math.max(plot.x(), Math.min(plot.right() - 1, position.applyAsInt(count / 2) + shift));
+            selected.add(new Tick(label, plot.x(), plot.width(), anchor));
         }
         selected.sort(Comparator.comparingInt(Tick::left));
-        layout = new Layout(samples, detail, plot, shift, text.modernFont(), List.copyOf(selected));
+        layout = new Layout(samples, detail, interval, plot, shift, text.modernFont(), List.copyOf(selected));
         return layout.ticks();
+    }
+
+    private static int tickStride(String interval, double ideal) {
+        int[] steps = switch (interval) {
+            case "1m", "5m" -> new int[]{1, 2, 3, 5, 6, 10, 12, 15, 30, 60, 120, 240};
+            case "15m", "30m", "1h", "4h" -> new int[]{1, 2, 3, 4, 6, 8, 12, 24, 48, 96};
+            case "1M" -> new int[]{1, 2, 3, 6, 12, 24, 48};
+            default -> new int[]{1, 2, 5, 7, 14, 28, 56, 112};
+        };
+        for (int step : steps) if (step >= ideal) return step;
+        return steps[steps.length - 1];
+    }
+
+    private static long ordinal(ZonedDateTime date, String interval) {
+        long days = date.toLocalDate().toEpochDay();
+        long minutes = days * 1440 + date.getHour() * 60L + date.getMinute();
+        return switch (interval) {
+            case "1m" -> minutes;
+            case "5m" -> Math.floorDiv(minutes, 5);
+            case "15m" -> Math.floorDiv(minutes, 15);
+            case "30m" -> Math.floorDiv(minutes, 30);
+            case "1h" -> Math.floorDiv(minutes, 60);
+            case "4h" -> Math.floorDiv(minutes, 240);
+            case "1w" -> Math.floorDiv(days + 3, 7);
+            case "1M" -> date.getYear() * 12L + date.getMonthValue() - 1;
+            default -> days;
+        };
     }
 
     String hover(long timestamp) {

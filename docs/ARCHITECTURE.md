@@ -7,10 +7,10 @@
 | Package | Responsibility |
 | --- | --- |
 | `projectecrypto.client` | ProjectE screen entry, exchange UI, charts, portfolio view, preferences, coin atlas, fonts, sounds and transitions |
-| `projectecrypto.network` | Forge SimpleChannel exchange protocol, query/action messages, reply and activity packets |
+| `projectecrypto.network` | NeoForge play payloads, query/action messages, reply and activity packets |
 | `projectecrypto.market` | Public market clients, price freshness and pair status, candle cache, supply snapshots |
 | `projectecrypto.economy` | Commands, balances, journal, order books, futures math, recovery, statistics and portfolio snapshots |
-| `projectecrypto` | Forge mod entry, network registration and server configuration |
+| `projectecrypto` | NeoForge mod entry, network registration and server configuration |
 
 The client displays snapshots and submits requests. The integrated or dedicated server owns the economy, performs checks, and serializes financial changes. Client-side limits and previews improve feedback. They cannot authorize a trade or set a settlement price.
 
@@ -32,7 +32,7 @@ Client rendering keeps a local icon atlas and reuses chart geometry, text resour
 
 ## Network and command authority
 
-Protocol **7** is published through the Forge channel `projecte_crypto:exchange`. The server validates the open ProjectE container for UI requests and checks again before asynchronous replies. Trade actions run under the originating player, and financial handlers validate current server state. Requests and actions are throttled. The client and dedicated server should use the same JAR.
+Protocol **8** uses NeoForge play payloads under the `projecte_crypto` namespace. The server validates the open ProjectE container for UI requests and checks again before asynchronous replies. Trade actions run under the originating player, and financial handlers validate current server state. Requests and actions are throttled. The client and dedicated server should use the same JAR.
 
 Brigadier commands are registered in `EconomyCommands`, `SpotCommands` and `FuturesCommands`. The administrative branch explicitly verifies the console or operator/cheat-authorized player on the server. Position, order and draft IDs are checked against the player who owns them.
 
@@ -44,7 +44,7 @@ Brigadier commands are registered in `EconomyCommands`, `SpotCommands` and `Futu
 | `<world>/projecte_crypto-market-supply.json` | Last stored CoinGecko supply snapshot |
 | `<world>/projecte_crypto-portfolio/` | Per-player portfolio value samples |
 | `<world>/playerdata/` and `<world>/level.dat` | ProjectE EMC and player state that must match the journal during restore |
-| `<world>/serverconfig/projecte_crypto-server.toml` | Forge per-world server settings |
+| `<world>/serverconfig/projecte_crypto-server.toml` | NeoForge per-world server settings |
 | `<instance>/config/projecte_crypto-client-ui.json` | Client appearance, chart, sound and notification preferences |
 
 A bounded single-worker executor serves the economy. A financial record is evaluated before append, written with a checksum, and flushed before the resulting state is published. The journal replays records in order, and operation IDs distinguish retries from fresh mutations. Reserves prevent overlapping spending. Online and offline positions share the same world state. Portfolio samples are display history and are separate from balances.
@@ -65,7 +65,7 @@ A player transfer stores gross amount, fee and participant details together. A c
 
 ## Server configuration
 
-Forge writes the configuration per world. The bracketed headings below are TOML sections. The economy decimal values are quoted strings.
+NeoForge writes the configuration per world. The bracketed headings below are TOML sections. The economy decimal values are quoted strings.
 
 | Key | Default | Accepted values or meaning |
 | --- | --- | --- |
@@ -83,10 +83,10 @@ Use a stopped server when editing world settings. Startup creates the market ser
 
 ```text
 gradle/wrapper/             Gradle 8.8 wrapper and distribution settings
-src/main/java/              Forge mod, UI, networking, storage and market service
+src/main/java/              NeoForge mod, UI, networking, storage and market service
 src/main/resources/         Mod metadata, resources, shaders and artwork notices
 src/test/                   Verification sources and fixtures
 docs/                       Command reference, architecture and release notes
 ```
 
-The project uses Java 17, ForgeGradle, official Minecraft 1.20.1 mappings, Forge 47.4.28, and ProjectE PE1.0.1 for development. Forge supplies Brigadier, Gson and the Minecraft runtime APIs used by the mod. The Java HTTP client reads public market endpoints. The distribution JAR requires a separately installed ProjectE mod. See [Contributing](../CONTRIBUTING.md) for the development build.
+The project uses Java 21, ModDevGradle, official Minecraft 1.21.1 mappings, NeoForge 21.1.148, and ProjectE PE1.1.0 for development. NeoForge supplies Brigadier, Gson and the Minecraft runtime APIs used by the mod. The Java HTTP client reads public market endpoints. The distribution JAR requires a separately installed ProjectE mod. See [Contributing](../CONTRIBUTING.md) for the development build.

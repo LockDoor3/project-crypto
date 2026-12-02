@@ -4,12 +4,12 @@ import com.sss.projectecrypto.ProjectECrypto;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.storage.LevelResource;
-import net.minecraftforge.event.RegisterCommandsEvent;
-import net.minecraftforge.event.entity.player.PlayerEvent;
-import net.minecraftforge.event.server.ServerStartingEvent;
-import net.minecraftforge.event.server.ServerStoppingEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStartingEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -17,7 +17,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.UUID;
 
-@Mod.EventBusSubscriber(modid = ProjectECrypto.MOD_ID)
+@EventBusSubscriber(modid = ProjectECrypto.MOD_ID)
 public final class EconomyLifecycle {
     private static final Map<MinecraftServer, WorldEconomy> WORLDS = new IdentityHashMap<>();
 
@@ -44,8 +44,7 @@ public final class EconomyLifecycle {
     }
 
     @SubscribeEvent
-    public static void serverTick(net.minecraftforge.event.TickEvent.ServerTickEvent event) {
-        if (event.phase != net.minecraftforge.event.TickEvent.Phase.END) return;
+    public static void serverTick(net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) {
         MinecraftServer server = event.getServer();
         if (server.getTickCount() % 20 != 0) return;
         WorldEconomy economy = get(server);

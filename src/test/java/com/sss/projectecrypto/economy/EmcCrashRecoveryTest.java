@@ -2,6 +2,7 @@ package com.sss.projectecrypto.economy;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.world.entity.player.Player;
 
 import java.io.File;
@@ -52,16 +53,16 @@ public final class EmcCrashRecoveryTest {
             CompoundTag persisted = new CompoundTag();
             persisted.putUUID("projecte_crypto_emc_transaction", TRANSACTION);
             forgeData.put(Player.PERSISTED_NBT_TAG, persisted);
-            player.put("ForgeData", forgeData);
+            player.put("NeoForgeData", forgeData);
             CompoundTag caps = new CompoundTag();
             CompoundTag knowledge = new CompoundTag();
-            knowledge.putString("transmutationEmc", "5995");
+            knowledge.putString("emc", "5995");
             caps.put("projecte:knowledge", knowledge);
-            player.put("ForgeCaps", caps);
-            NbtIo.writeCompressed(player, temporary.toFile());
+            player.put("neoforge:attachments", caps);
+            NbtIo.writeCompressed(player, temporary);
             AtomicPlayerFile.flush(temporary);
             AtomicPlayerFile.publish(temporary, destination);
-            CompoundTag decoded = NbtIo.readCompressed(destination.toFile());
+            CompoundTag decoded = NbtIo.readCompressed(destination, NbtAccounter.unlimitedHeap());
             require(TRANSACTION.equals(EmcCheckpoint.diskMarker(decoded)), "Compressed player checkpoint marker");
             require("5995".equals(EmcCheckpoint.diskEmc(decoded)), "Compressed player checkpoint EMC");
         }

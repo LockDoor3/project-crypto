@@ -74,8 +74,8 @@ public final class ExchangeQueries {
             }
             case ACCOUNT -> {
                 var uuid = player.getUUID();
-                String emc = player.getCapability(PECapabilities.KNOWLEDGE_CAPABILITY)
-                        .map(provider -> provider.getEmc().toString()).orElse(null);
+                var knowledge = player.getCapability(PECapabilities.KNOWLEDGE_CAPABILITY);
+                String emc = knowledge == null ? null : knowledge.getEmc().toString();
                 world.submit(ledger -> account(world, ledger, uuid, emc, (int) Math.min(request.offset(), 4), request.asset(),
                         request.futures())).whenComplete((account, error) ->
                         player.server.execute(() -> respond(player, menu, reply(request, null, account, null, null))));
@@ -104,7 +104,7 @@ public final class ExchangeQueries {
     private static History historyEntry(java.util.UUID viewer, UsdtLedger ledger, UsdtLedger.HistoryRow row) {
         var entry = row.entry();
         BigDecimal amount = entry.amount();
-        BigDecimal usdtValue = null;
+        BigDecimal usdtValue = row.turnover();
         UsdtLedger.SpotAmount trade = null;
         String currency = "USDT", counterparty = null;
         switch (entry.operation()) {
@@ -129,7 +129,7 @@ public final class ExchangeQueries {
         }
         return new History(entry.time().toEpochMilli(), entry.operation().name(), amount, ledger.historyProfit(entry.id()),
                 row.alternate(), currency, counterparty, usdtValue,
-                trade == null ? row.asset() : trade.asset(), trade == null ? null : trade.tokens());
+                trade == null ? row.asset() : trade.asset(), trade == null ? row.signedQuantity() : trade.tokens());
     }
 
     private static boolean historyCategory(String category, UsdtLedger.Operation operation) {

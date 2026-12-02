@@ -53,18 +53,21 @@ final class TradingStats {
     void receiveBasis(MarketAsset asset, BigDecimal basis) { spotBasis.merge(asset, basis, BigDecimal::add); }
     BigDecimal costBasis(MarketAsset asset) { return spotBasis.getOrDefault(asset, BigDecimal.ZERO); }
 
-    void futures(UsdtLedger.Entry event, FuturesPosition resulting, FuturesPosition previous) {
+    BigDecimal futures(UsdtLedger.Entry event, FuturesPosition resulting, FuturesPosition previous) {
+        BigDecimal value;
         switch (event.operation()) {
-            case FUT_OPEN, FUT_FILL_LIMIT -> trade(resulting.notional());
-            case FUT_INCREASE -> trade(resulting.notional().subtract(previous.notional()));
+            case FUT_OPEN, FUT_FILL_LIMIT -> value = resulting.notional();
+            case FUT_INCREASE -> value = resulting.notional().subtract(previous.notional());
             case FUT_CLOSE, FUT_AUTO_CLOSE, FUT_LIQUIDATE -> {
                 if (event.operation() == UsdtLedger.Operation.FUT_LIQUIDATE) liquidations++;
                 String[] details = event.details().split(":", -1);
-                trade(previous.quantity().multiply(new BigDecimal(details[1])));
+                value = previous.quantity().multiply(new BigDecimal(details[1]));
                 exit(event.amount().subtract(previous.margin()));
             }
-            default -> { }
+            default -> { return null; }
         }
+        trade(value);
+        return value;
     }
 
     private void trade(BigDecimal value) { trades++; turnover = turnover.add(value); }

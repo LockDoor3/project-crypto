@@ -3,7 +3,7 @@ package com.sss.projectecrypto.client;
 import com.google.gson.Gson;
 import com.mojang.logging.LogUtils;
 import com.sss.projectecrypto.economy.MarketAsset;
-import net.minecraftforge.fml.loading.FMLPaths;
+import net.neoforged.fml.loading.FMLPaths;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -18,10 +18,14 @@ final class ExchangePreferences {
     private static final Gson JSON = new Gson();
 
     boolean modernFont = true;
-    boolean modernStyle = true;
+    ExchangeTheme.Palette palette = ExchangeTheme.Palette.ONYX;
     boolean notifications = true;
     boolean interfaceSounds = true;
     boolean volumeBars;
+    boolean tradeMarkers = true;
+    boolean chartGrid = true;
+    boolean crosshair = true;
+    boolean currentPriceLine = true;
     boolean autoScale = true;
     boolean line;
     int soundVolume = 30;
@@ -45,6 +49,7 @@ final class ExchangePreferences {
                 var result = JSON.fromJson(Files.readString(file), ExchangePreferences.class);
                 if (result != null && result.favorites != null && result.welcomed != null && result.asset != null
                         && ExchangeChart.INTERVALS.contains(result.interval)) {
+                    if (result.palette == null) result.palette = ExchangeTheme.Palette.ONYX;
                     result.leverage = Math.max(1, Math.min(125, result.leverage));
                     result.soundVolume = Math.max(0, Math.min(100, result.soundVolume));
                     result.notificationSeconds = Math.max(2, Math.min(10, result.notificationSeconds));

@@ -46,7 +46,9 @@ public final class ExchangeScreen extends Screen {
     private static final int MARKET_ROW = 27;
     private static final long QUOTE_TTL = 10_000_000_000L;
     private static final String KEY = "gui.projecte_crypto.";
-    private static final ResourceLocation LOGO = new ResourceLocation(ProjectECrypto.MOD_ID, "textures/gui/logo.png");
+    private static final String CREDIT = "by SSS_Loc · v" + net.neoforged.fml.ModList.get()
+            .getModContainerById(ProjectECrypto.MOD_ID).map(mod -> mod.getModInfo().getVersion().toString()).orElse("1.0.1");
+    private static final ResourceLocation LOGO = ResourceLocation.fromNamespaceAndPath(ProjectECrypto.MOD_ID, "textures/gui/logo.png");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
     private static final DateTimeFormatter HISTORY_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault());
     private static final String[] HISTORY_HEADERS = {"history_date", "history_type", "history_action", "history_currency", "history_amount"};
@@ -64,8 +66,22 @@ public final class ExchangeScreen extends Screen {
         }
     };
     private int portfolioPeriod = 3;
-    private int distributionScroll;
-    private enum ListPane { MARKETS, ORDERS, POSITIONS, RECENT, HISTORY, ASSETS, STATISTICS, LEGEND, CURRENCIES, MODAL }
+    private PortfolioAnalytics.Market statisticsMarket = PortfolioAnalytics.Market.ALL;
+    private int statisticsPeriod = 4;
+    private int portfolioHistoryAt, dailyRequestAt;
+    private boolean portfolioHistoryLoaded, portfolioHistoryAfterDaily;
+    private List<ExchangeWire.History> portfolioHistory = List.of();
+    private List<ExchangeWire.ValuePoint> dailySeries = List.of();
+    private PortfolioAnalytics.DailyChange dailyChange;
+    private PortfolioAnalytics.Summary statisticsSummary;
+    private int distributionScroll, spotAssetScroll, futuresAssetScroll;
+    private boolean expandedPortfolioLists;
+    private ExchangeWire.Holding detailHolding;
+    private ExchangeWire.Position detailPosition;
+    private boolean editingFuturesOrder;
+    private record PortfolioTarget(Area area, Runnable action) {}
+    private final List<PortfolioTarget> portfolioTargets = new ArrayList<>();
+    private enum ListPane { MARKETS, ORDERS, POSITIONS, RECENT, HISTORY, ASSETS, FUTURES_ASSETS, STATISTICS, LEGEND, CURRENCIES, MODAL }
     private final EnumMap<ListPane, ListScroll> scrollBars = new EnumMap<>(ListPane.class);
     private final List<ListScroll> visibleLists = new ArrayList<>();
     private record ClosingOrder(ExchangeWire.Order row, int index, boolean futures, long started) {}
@@ -113,7 +129,11 @@ public final class ExchangeScreen extends Screen {
     private int currencyScroll, modalScroll;
     private boolean assetDetails;
     private String candleState = "WAITING";
-    private boolean chartDrag, chartMoved;
+    private boolean chartDrag, chartMoved, axisMoved;
+    private ExchangeChart.ScaleAxis axisDrag;
+    private double axisStart;
+    private record AxisClick(ExchangeChart.ScaleAxis axis, long time, double x, double y) {}
+    private AxisClick lastAxisClick;
     private final double[] marketHover = new double[MarketAsset.values().length];
     private final double[] favoriteGlow = new double[MarketAsset.values().length];
     private double frameStep;
@@ -179,6 +199,8 @@ public final class ExchangeScreen extends Screen {
     }
 
     private void layout() {
+        axisDrag = null;
+        lastAxisClick = null;
         int w = Math.min(1100, (int) (width * .95)), h = Math.min(660, (int) (height * .92));
         window = new Area((width - w) / 2, (height - h) / 2, w, h);
         int y = window.y() + 37;
@@ -243,7 +265,14 @@ public final class ExchangeScreen extends Screen {
         if (tab == next) return;
         rememberForm();
         tab = next;
-        if (next == Tab.PORTFOLIO) portfolioStats = false;
+        if (next == Tab.PORTFOLIO) {
+            portfolioStats = false;
+            expandedPortfolioLists = false;
+            portfolioRing.reset();
+            portfolioHistoryAt = dailyRequestAt = tick + 20;
+            portfolioHistoryAfterDaily = false;
+            dailyChange = null;
+        }
         selectedOrder = null;
         bodyScroll = drawerScroll = 0;
         historyRetryAt = 0;
@@ -251,6 +280,8 @@ public final class ExchangeScreen extends Screen {
         drawer = fullscreen = false;
         kind = "market";
         chart.clear();
+        axisDrag = null;
+        lastAxisClick = null;
         candlePending = false;
         candleState = "WAITING";
         layout();
@@ -281,7 +312,12 @@ public final class ExchangeScreen extends Screen {
         if (toolsY != y) x = chartPanel.x() + 8;
         chartTool(x + 7, toolsY, "◈", "chart_type", prefs.line, () -> { prefs.line = !prefs.line; refreshWidgets(); });
         chartTool(x + 24, toolsY, "▥", "volume_bars", prefs.volumeBars, () -> { prefs.volumeBars = !prefs.volumeBars; refreshWidgets(); });
-        chartTool(x + 41, toolsY, "↕", "auto_scale", prefs.autoScale, () -> { prefs.autoScale = !prefs.autoScale; refreshWidgets(); });
+        button(new Area(x + 41, toolsY, 16, 16), Component.literal("↕"), "auto_scale", false, VIOLET,
+                () -> {
+                    prefs.autoScale = chart.hasManualPriceScale() || !prefs.autoScale;
+                    chart.resetPriceScale();
+                    preferencesChanged();
+                }, () -> true, () -> prefs.autoScale && !chart.hasManualPriceScale());
         chartTool(x + 58, toolsY, "↶", "reset_view", false, chart::reset);
         chartTool(x + 75, toolsY, "□", "fullscreen", fullscreen, () -> {
             fullscreen = !fullscreen;
@@ -560,10 +596,27 @@ public final class ExchangeScreen extends Screen {
         button(new Area(x, y, w, 18), label("exchange"), null, false, VIOLET, this::exchange);
         button(new Area(x + w + 5, y, w, 18), label("transfer"), null, false, BLUE, this::transfer);
         button(new Area(x + (w + 5) * 2, y, w, 18), label("assets"), null,
-                !portfolioStats, VIOLET, () -> { portfolioStats = false; bodyScroll = 0; refreshWidgets(); });
+                !portfolioStats, VIOLET, () -> {
+                    if (!portfolioStats && compactPortfolioLists()) expandedPortfolioLists = !expandedPortfolioLists;
+                    if (portfolioStats) {
+                        portfolioRing.reset();
+                        dailyRequestAt = tick;
+                    }
+                    portfolioStats = false;
+                    bodyScroll = 0;
+                    refreshWidgets();
+                });
         button(new Area(x + (w + 5) * 3, y, w, 18), label("statistics"), null,
-                portfolioStats, VIOLET, () -> { portfolioStats = true; bodyScroll = 0; refreshWidgets(); });
-        if (!portfolioStats) {
+                portfolioStats, VIOLET, () -> {
+                    portfolioStats = true;
+                    portfolioHistoryAt = tick;
+                    refreshStatistics();
+                    expandedPortfolioLists = false;
+                    bodyScroll = 0;
+                    refreshWidgets();
+                });
+        if (portfolioStats) buildStatisticsFilters();
+        if (!portfolioStats && !(expandedPortfolioLists && compactPortfolioLists())) {
             Area graph = portfolioGraph();
             int cell = (graph.width() - 10) / 4;
             for (int index = 0; index < 4; index++) {
@@ -573,6 +626,35 @@ public final class ExchangeScreen extends Screen {
                         () -> { portfolioPeriod = value; refreshWidgets(); request(Query.ACCOUNT, 0); });
             }
         }
+    }
+
+    private void buildStatisticsFilters() {
+        int x = content.x() + 8, y = content.y() + 31, width = content.width() - 16;
+        int split = width * 3 / 7;
+        for (var market : PortfolioAnalytics.Market.values()) {
+            int cell = split / 3;
+            button(new Area(x + market.ordinal() * cell, y, cell - 3, 17),
+                    label(market == PortfolioAnalytics.Market.ALL ? "filter_all" : key(market)), null,
+                    statisticsMarket == market, VIOLET, () -> {
+                        statisticsMarket = market;
+                        refreshStatisticsFilter();
+                    });
+        }
+        for (int i = 0; i < 4; i++) {
+            int period = i + 1;
+            int cell = (width - split) / 4;
+            button(new Area(x + split + i * cell, y, cell - 3, 17), label("period_" + period), null,
+                    statisticsPeriod == period, VIOLET, () -> {
+                        statisticsPeriod = period;
+                        refreshStatisticsFilter();
+                    });
+        }
+    }
+
+    private void refreshStatisticsFilter() {
+        bodyScroll = 0;
+        refreshStatistics();
+        refreshWidgets();
     }
 
     private void buildHistory() {
@@ -593,56 +675,87 @@ public final class ExchangeScreen extends Screen {
  
     }
 
-    private static final int SETTINGS_ROW = 21;
     private static final int[] REFRESH_SECONDS = {1, 2, 3, 4, 5, 10, 15, 30, 60};
 
-    private int settingsColumnWidth() { return (content.width() - 28) / 2; }
+    private enum SettingsGroup {
+        APPEARANCE(0, 5), NOTIFICATIONS(1, 3), AUDIO(0, 3), CHARTS(1, 6), MARKET_DATA(0, 2);
 
-    private Area settingsFrame() {
-        int columnWidth = settingsColumnWidth();
-        int rows = refreshColumns(columnWidth) == REFRESH_SECONDS.length ? 1 : 2;
-        return new Area(content.x() + 19 + columnWidth, content.y() + 31,
-                columnWidth, 12 + SETTINGS_ROW * 3 + 13 + rows * 17);
+        final int column, rows;
+        SettingsGroup(int column, int rows) { this.column = column; this.rows = rows; }
     }
 
-    private static int refreshColumns(int frameWidth) {
-        return frameWidth - 12 >= 19 * REFRESH_SECONDS.length ? REFRESH_SECONDS.length : 5;
+    private int settingsRow() { return Math.min(20, Math.max(11, (content.height() - 47) / 10)); }
+
+    private Area settingsGroup(SettingsGroup group) {
+        int row = settingsRow(), gap = 5, width = (content.width() - 21) / 2;
+        int x = content.x() + 8 + group.column * (width + gap);
+        int y = content.y() + 6;
+        for (var item : SettingsGroup.values()) {
+            if (item == group) break;
+            if (item.column == group.column) y += item.rows * row + gap + 3;
+        }
+        return new Area(x, y, width, group.rows * row + 3);
+    }
+
+    private Area settingsCell(Area group, int row, int column, int columns) {
+        int width = (group.width() - 10) / columns;
+        int height = settingsRow();
+        return new Area(group.x() + 5 + column * width, group.y() + height * row + 1, width - 2, height - 2);
+    }
+
+    private Area themeCell(Area appearance, Palette palette) {
+        int index = palette.ordinal();
+        return settingsCell(appearance, 3 + index / 3, index % 3, 3);
     }
 
     private void buildSettings() {
-        int x = content.x() + 9, y = content.y() + 31;
-        int row = SETTINGS_ROW;
-        int w = settingsColumnWidth();
-        button(new Area(x, y, w, 17), label(prefs.modernFont ? "modern_font" : "minecraft_font"), null, prefs.modernFont,
-                VIOLET, () -> { prefs.modernFont = !prefs.modernFont; refreshWidgets(); });
-        button(new Area(x, y + row, w, 17), label(prefs.notifications ? "notifications_on" : "notifications_off"),
-                null, prefs.notifications, VIOLET, () -> { prefs.notifications = !prefs.notifications; refreshWidgets(); });
-        button(new Area(x, y + row * 2, w, 17), label(prefs.interfaceSounds ? "sounds_on" : "sounds_off"), null,
-                prefs.interfaceSounds, VIOLET, () -> { prefs.interfaceSounds = !prefs.interfaceSounds; refreshWidgets(); });
-        button(new Area(x, y + row * 3, w, 17), label(prefs.modernStyle ? "modern_style" : "minecraft_style"),
-                null, prefs.modernStyle, VIOLET, () -> { prefs.modernStyle = !prefs.modernStyle; refreshWidgets(); });
-        Area frame = settingsFrame();
-        int right = frame.x() + 6, innerWidth = frame.width() - 12, top = frame.y() + 6;
-        slider(new Area(right, top, innerWidth, 17), () -> label("sound_volume", prefs.soundVolume).getString(),
-                prefs.soundVolume / 100.0, value -> prefs.soundVolume = (int) Math.round(value * 100));
-        slider(new Area(right, top + row, innerWidth, 17), () -> label("duration", prefs.notificationSeconds).getString(),
-                (prefs.notificationSeconds - 2) / 8.0, value -> prefs.notificationSeconds = 2 + (int) Math.round(value * 8));
-        slider(new Area(right, top + row * 2, innerWidth, 17), () -> label("speed", String.format(Locale.ROOT, "%.2f", prefs.animationSpeed)).getString(),
+        Area appearance = settingsGroup(SettingsGroup.APPEARANCE), notifications = settingsGroup(SettingsGroup.NOTIFICATIONS);
+        Area audio = settingsGroup(SettingsGroup.AUDIO), charts = settingsGroup(SettingsGroup.CHARTS);
+        button(settingsCell(appearance, 1, 0, 1), label(prefs.modernFont ? "modern_font" : "minecraft_font"),
+                null, prefs.modernFont, VIOLET, () -> { prefs.modernFont = !prefs.modernFont; refreshWidgets(); });
+        for (Palette palette : Palette.values()) {
+            Area cell = themeCell(appearance, palette);
+            button(new Area(cell.x(), cell.y(), cell.width() - 11, cell.height()),
+                    label("theme_" + key(palette)), "theme_" + key(palette), prefs.palette == palette, VIOLET,
+                    () -> { prefs.palette = palette; refreshWidgets(); });
+        }
+        slider(settingsCell(appearance, 2, 0, 1), () -> label("speed", String.format(Locale.ROOT, "%.2f", prefs.animationSpeed)).getString(),
                 (prefs.animationSpeed - .75) / .75, value -> prefs.animationSpeed = (float) (.75 + value * .75));
-        int columns = refreshColumns(frame.width());
-        int each = Math.min(33, innerWidth / columns);
+        button(settingsCell(notifications, 1, 0, 1), label(prefs.notifications ? "notifications_on" : "notifications_off"),
+                null, prefs.notifications, VIOLET, () -> { prefs.notifications = !prefs.notifications; refreshWidgets(); });
+        slider(settingsCell(notifications, 2, 0, 1), () -> label("duration", prefs.notificationSeconds).getString(),
+                (prefs.notificationSeconds - 2) / 8.0, value -> prefs.notificationSeconds = 2 + (int) Math.round(value * 8));
+        button(settingsCell(audio, 1, 0, 1), label(prefs.interfaceSounds ? "sounds_on" : "sounds_off"),
+                null, prefs.interfaceSounds, VIOLET, () -> { prefs.interfaceSounds = !prefs.interfaceSounds; refreshWidgets(); });
+        slider(settingsCell(audio, 2, 0, 1), () -> label("sound_volume", prefs.soundVolume).getString(),
+                prefs.soundVolume / 100.0, value -> prefs.soundVolume = (int) Math.round(value * 100));
+        chartSetting(charts, 0, "trade_markers", prefs.tradeMarkers, () -> prefs.tradeMarkers = !prefs.tradeMarkers);
+        chartSetting(charts, 1, "chart_grid", prefs.chartGrid, () -> prefs.chartGrid = !prefs.chartGrid);
+        chartSetting(charts, 2, "crosshair", prefs.crosshair, () -> prefs.crosshair = !prefs.crosshair);
+        chartSetting(charts, 3, "current_price_line", prefs.currentPriceLine, () -> prefs.currentPriceLine = !prefs.currentPriceLine);
+        int columns = refreshColumns(charts);
         for (int i = 0; i < REFRESH_SECONDS.length; i++) {
             int speed = REFRESH_SECONDS[i];
-            button(new Area(right + i % columns * each, top + 3 * row + 13 + i / columns * 17, each - 2, 15),
-                    Component.literal(speed + "s"), null,
+            button(settingsCell(charts, 4 + i / columns, i % columns, columns), Component.literal(speed + "s"), null,
                     prefs.refreshSeconds == speed, VIOLET, () -> { prefs.refreshSeconds = speed; refreshWidgets(); });
         }
-        button(new Area(x, y + row * 4, w, 17), label("defaults"), null, false, VIOLET, () -> {
-            var previous = prefs;
-            prefs = new ExchangePreferences();
-            prefs.welcomed.addAll(previous.welcomed);
-            refreshWidgets();
-        });
+        int width = Math.min(154, content.width() / 2);
+        button(new Area(content.right() - width - 8, content.bottom() - 21, width, 16),
+                label("defaults"), null, false, VIOLET, () -> {
+                    var previous = prefs;
+                    prefs = new ExchangePreferences();
+                    prefs.welcomed.addAll(previous.welcomed);
+                    refreshWidgets();
+                });
+    }
+
+    private void chartSetting(Area group, int index, String key, boolean enabled, Runnable toggle) {
+        button(settingsCell(group, 1 + index / 2, index % 2, 2), label(key).append(" · ").append(label(enabled ? "on" : "off")),
+                key, enabled, VIOLET, () -> { toggle.run(); refreshWidgets(); });
+    }
+
+    private static int refreshColumns(Area charts) {
+        return charts.width() >= 190 ? 9 : 5;
     }
 
     private void refreshWidgets() {
@@ -680,7 +793,7 @@ public final class ExchangeScreen extends Screen {
     }
 
     private EditBox field(Area box, Component hint, String value) {
-        var widget = new ExchangeField(font, box, hint, prefs.modernStyle, this::fieldFont, () -> prefs.animationSpeed);
+        var widget = new ExchangeField(font, box, hint, this::fieldFont, () -> prefs.animationSpeed);
         widget.setMaxLength(46);
         widget.setTextColor(TEXT);
         widget.setHint(hint);
@@ -706,13 +819,24 @@ public final class ExchangeScreen extends Screen {
         }
         if (tick % 20 == 0) { request(Query.QUOTES, 0); if (tab == Tab.SPOT) syncSpotForm(); }
         if (tick % 40 == 0) request(Query.ACCOUNT, 0);
+        if (tab == Tab.PORTFOLIO) {
+            if (!portfolioStats && portfolioPeriod != 1 && tick % 40 == 20 && tick >= dailyRequestAt) {
+                dailyRequestAt = tick + 100;
+                request(Query.ACCOUNT, 1);
+            }
+            if (tick >= portfolioHistoryAt) {
+                portfolioHistoryAt = tick + 400;
+                portfolioHistoryAfterDaily = true;
+                request(Query.HISTORY, 0);
+            }
+        }
         if (tab == Tab.HISTORY && historyRetryAt != 0 && tick >= historyRetryAt) requestHistory();
         if (trading() && !fullscreen && lower == Lower.RECENT && recentRetryAt != 0 && tick >= recentRetryAt) requestRecent();
         if (pendingCancel != null && tick - pendingCancelSince > 120) pendingCancel = null;
         if (candlePending && tick - candleRequested > 120) candlePending = false;
         if (trading() && !candlePending && chart.needsOlder()
                 && (candleState.equals("LIVE") || tick - candleRequested >= 100)) requestCandles(chart.oldest());
-        if (trading() && !chartDrag && !chart.viewingHistory() && !candlePending
+        if (trading() && !chartDrag && axisDrag == null && !chart.viewingHistory() && !candlePending
                 && tick - lastChart >= (chart.hasData() ? prefs.refreshSeconds * 20 : 20)) {
             requestCandles(0);
         }
@@ -724,9 +848,11 @@ public final class ExchangeScreen extends Screen {
     }
 
     private void request(Query query, long offset) {
-        String interval = query == Query.HISTORY && tab == Tab.HISTORY ? filter.name() : prefs.interval;
+        String interval = query != Query.HISTORY ? prefs.interval
+                : tab == Tab.HISTORY ? filter.name() : tab == Tab.PORTFOLIO ? "ALL" : prefs.interval;
         if (valid()) ExchangeWire.request(new ExchangeWire.Request(menu, query, prefs.asset, interval,
-                query == Query.ACCOUNT && tab == Tab.PORTFOLIO ? portfolioPeriod : offset, futures()));
+                query == Query.ACCOUNT && tab == Tab.PORTFOLIO && offset == 0 ? portfolioPeriod : offset,
+                futures() || query == Query.QUOTES && tab == Tab.PORTFOLIO && (tick / 20) % 2 == 1));
     }
 
     private void requestCandles(long before) {
@@ -755,11 +881,21 @@ public final class ExchangeScreen extends Screen {
                 }
             }
             case ACCOUNT -> {
-                updateAccount(message.account());
-                loadedPortfolioPeriod = (int) message.offset();
+                if (tab == Tab.PORTFOLIO && message.offset() == 1) updateDailySeries(message.account());
+                if (tab != Tab.PORTFOLIO || message.offset() == portfolioPeriod) {
+                    updateAccount(message.account());
+                    loadedPortfolioPeriod = (int) message.offset();
+                }
             }
             case HISTORY -> {
-                if (tab == Tab.HISTORY && message.interval().equals(filter.name()) && message.offset() == 0) {
+                if (tab == Tab.PORTFOLIO && message.interval().equals("ALL") && message.offset() == 0) {
+                    portfolioHistoryLoaded = message.history() != null;
+                    if (portfolioHistoryLoaded) portfolioHistory = message.history();
+                    else portfolioHistoryAt = tick + 100;
+                    dailyChange = portfolioHistoryLoaded && portfolioHistoryAfterDaily
+                            ? PortfolioAnalytics.daily(dailySeries, portfolioHistory) : null;
+                    refreshStatistics();
+                } else if (tab == Tab.HISTORY && message.interval().equals(filter.name()) && message.offset() == 0) {
                     historyUnavailable = message.history() == null;
                     if (!historyUnavailable) {
                         history = message.history();
@@ -787,6 +923,27 @@ public final class ExchangeScreen extends Screen {
         }
     }
 
+    private void updateDailySeries(ExchangeWire.Account result) {
+        if (result == null || result.partial()) {
+            dailySeries = List.of();
+            dailyChange = null;
+            return;
+        }
+        dailyRequestAt = tick + 1100;
+        if (result.series().equals(dailySeries)) return;
+        dailySeries = result.series();
+        dailyChange = null;
+        portfolioHistoryAfterDaily = false;
+        portfolioHistoryAt = Math.min(portfolioHistoryAt, tick + 20);
+    }
+
+    private void refreshStatistics() {
+        int days = switch (statisticsPeriod) { case 1 -> 1; case 2 -> 7; case 3 -> 30; default -> 0; };
+        long cutoff = days == 0 ? Long.MIN_VALUE : System.currentTimeMillis() - days * PortfolioAnalytics.DAY;
+        statisticsSummary = portfolioHistoryLoaded
+                ? PortfolioAnalytics.summarize(portfolioHistory, statisticsMarket, cutoff) : null;
+    }
+
     private void updateAccount(ExchangeWire.Account next) {
         if (pendingCancel != null && cancelAcknowledged && account != null && next != null) {
             var current = pendingFutures ? next.futuresOrders() : next.spotOrders();
@@ -810,15 +967,15 @@ public final class ExchangeScreen extends Screen {
         return message.getSiblings().stream().anyMatch(child -> isCancellation(child, id));
     }
 
-    private void requestCancel(ExchangeWire.Order row) {
+    private void requestCancel(ExchangeWire.Order row, boolean futureOrder) {
         if (pendingCancel != null) return;
         pendingCancel = row.id();
         pendingOrder = row;
-        pendingOrderIndex = Math.max(0, orders().indexOf(row));
-        pendingFutures = futures();
+        pendingOrderIndex = Math.max(0, (futureOrder ? account.futuresOrders() : account.spotOrders()).indexOf(row));
+        pendingFutures = futureOrder;
         pendingCancelSince = tick;
         cancelAcknowledged = false;
-        send((futures() ? "futures limit " : "order ") + "cancel " + row.id());
+        send((futureOrder ? "futures limit " : "order ") + "cancel " + row.id());
     }
 
     public void notice(ExchangeWire.Notice notice) {
@@ -838,6 +995,7 @@ public final class ExchangeScreen extends Screen {
             toast(withoutButtons(notice.text()));
             request(Query.ACCOUNT, 0);
             if (tab == Tab.HISTORY) requestHistory();
+            if (tab == Tab.PORTFOLIO) portfolioHistoryAt = Math.min(portfolioHistoryAt, tick + 20);
         }
     }
 
@@ -1056,14 +1214,14 @@ public final class ExchangeScreen extends Screen {
         Area area = modalBox();
         if (cashForm == CashForm.TRANSFER) {
             modalSecond = new ExchangeField(font, new Area(area.x() + 12, area.y() + 55, area.width() - 24, 17),
-                    label("recipient"), prefs.modernStyle, this::fieldFont, () -> prefs.animationSpeed);
+                    label("recipient"), this::fieldFont, () -> prefs.animationSpeed);
             modalSecond.setMaxLength(16);
             modalSecond.setFilter(value -> value.matches("[A-Za-z0-9_]{0,16}"));
             modalSecond.setValue(secondary);
         }
         String unit = cashForm == CashForm.TRANSFER && transferAsset != null ? transferAsset.name() : "USDT";
         modalInput = new ExchangeField(font, new Area(area.x() + 12, area.y() + (cashForm == CashForm.EXCHANGE ? 47 : 75),
-                area.width() - 24, 19), label("amount_unit", unit), prefs.modernStyle, this::fieldFont, () -> prefs.animationSpeed);
+                area.width() - 24, 19), label("amount_unit", unit), this::fieldFont, () -> prefs.animationSpeed);
         modalInput.setMaxLength(34);
         modalInput.setFilter(value -> value.matches("[0-9]{0,25}(\\.[0-9]{0,8})?"));
         modalInput.setValue(primary);
@@ -1099,8 +1257,8 @@ public final class ExchangeScreen extends Screen {
         }
     }
 
-    private void sellAll() {
-        var holding = holding(prefs.asset);
+    private void sellAll(MarketAsset asset) {
+        var holding = holding(asset);
         if (holding == null || holding.free().signum() <= 0) { toast(label("nothing_to_sell")); return; }
         if (!hasShiftDown()) { toast(label("sell_all_hint")); return; }
         send("spot sell " + holding.asset().name() + " " + holding.free().stripTrailingZeros().toPlainString());
@@ -1108,27 +1266,28 @@ public final class ExchangeScreen extends Screen {
 
     private void manageAsset(ExchangeWire.Holding item) {
         var asset = item.asset();
-        var quote = freshRow(asset, false);
-        var details = label("holding_details", asset.displayName(), CompactAmounts.localized(CompactAmounts.exact(item.total())),
-                CompactAmounts.localized(CompactAmounts.exact(item.free())),
-                CompactAmounts.localized(CompactAmounts.exact(item.total().subtract(item.free()))),
-                price(quote == null ? null : item.total().multiply(quote.price())));
-        showDialog(new Dialog(details, List.of(
-                new Choice(label("buy"), () -> openAssetChart(asset, true), GREEN),
-                new Choice(label("sell"), () -> openAssetChart(asset, false), RED),
-                new Choice(label("sell_all"), () -> {
-                    dismiss();
-                    sellAll();
-                }, RED),
-                new Choice(label("open_chart"), () -> openAssetChart(asset, true), VIOLET)), null));
+        showDialog(new Dialog(Component.empty(), List.of(
+                new Choice(label("buy"), () -> openAssetChart(asset, Tab.SPOT, true), GREEN),
+                new Choice(label("sell"), () -> openAssetChart(asset, Tab.SPOT, false), RED),
+                new Choice(label("sell_all"), () -> { dismiss(); sellAll(asset); }, RED),
+                new Choice(label("open_chart"), () -> openAssetChart(asset, Tab.SPOT, true), VIOLET)), null));
         modalCoin = asset;
+        detailHolding = item;
     }
 
-    private void openAssetChart(MarketAsset asset, boolean buy) {
+    private void openAssetChart(MarketAsset asset, Tab destination, boolean buy) {
         dismiss();
         prefs.asset = asset;
         buying = buy;
-        switchTab(Tab.SPOT);
+        if (tab == destination) {
+            String positionId = selectedPosition;
+            changeChart();
+            selectedPosition = positionId;
+        }
+        else {
+            switchTab(destination);
+            preferencesChanged();
+        }
     }
 
     private void managePosition(ExchangeWire.Position position) {
@@ -1142,14 +1301,18 @@ public final class ExchangeScreen extends Screen {
         for (String rule : List.of("stop_loss", "take_profit", "trailing_absolute", "trailing_percent")) {
             actions.add(new Choice(label(rule), () -> editProtection(position, rule), MUTED));
         }
-        showDialog(new Dialog(label("manage_position", position.asset().name()), actions, null));
+        actions.add(new Choice(label("open_chart"),
+                () -> openAssetChart(position.asset(), Tab.FUTURES, position.side().equals("LONG")), VIOLET));
+        showDialog(new Dialog(Component.empty(), actions, null));
+        modalCoin = position.asset();
+        detailPosition = position;
     }
 
-    private void manageOrder(ExchangeWire.Order order) {
+    private void manageOrder(ExchangeWire.Order order, boolean futureOrder) {
         selectedOrder = order.id();
         showDialog(new Dialog(label("manage_order", order.asset().name()), List.of(
-                new Choice(label("edit"), () -> editOrder(order), BLUE),
-                new Choice(label("close"), () -> { dismiss(); requestCancel(order); }, RED)), null));
+                new Choice(label("edit"), () -> editOrder(order, futureOrder), BLUE),
+                new Choice(label("close"), () -> { dismiss(); requestCancel(order, futureOrder); }, RED)), null));
     }
 
     private void editProtection(ExchangeWire.Position position, String rule) {
@@ -1198,9 +1361,10 @@ public final class ExchangeScreen extends Screen {
         return new Area(area.x() + 11 + index * width, modalInput.getY() - 18, width - 2, 14);
     }
 
-    private void editOrder(ExchangeWire.Order order) {
+    private void editOrder(ExchangeWire.Order order, boolean futureOrder) {
         showDialog(new Dialog(label("manage_order", order.asset().name()), List.of(), null));
         editingOrder = order;
+        editingFuturesOrder = futureOrder;
         createModalInput();
         modalInput.setValue(CompactAmounts.exact(order.amount()));
         modalSecond.setValue(CompactAmounts.exact(order.trigger()));
@@ -1273,6 +1437,8 @@ public final class ExchangeScreen extends Screen {
 
     private void changeChart() {
         chart.clear();
+        axisDrag = null;
+        lastAxisClick = null;
         selectedPosition = selectedOrder = null;
         candlePending = false;
         drawerRows = null;
@@ -1324,11 +1490,29 @@ public final class ExchangeScreen extends Screen {
     @SuppressWarnings("deprecation")
     public void render(GuiGraphics graphics, int mx, int my, float partial) {
         if (window == null) return;
+        Palette previous = select(prefs.palette);
+        try {
+            renderTransition(graphics, mx, my, partial);
+        } finally {
+            select(previous);
+        }
+    }
+
+    @Override
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partial) {
+        // renderTransition draws the background before the interface. Screen.render draws the widgets later.
+    }
+
+    private void renderTransition(GuiGraphics graphics, int mx, int my, float partial) {
         double time = transition.progress();
         if (transition.closing() && time <= 0) {
             minecraft.setScreen(valid() ? parent : null);
             return;
         }
+        // Blur the main target before drawing the backdrop or switching to the transition target.
+        graphics.flush();
+        renderBlurredBackground(partial);
+
         float opacity = ExchangeTransition.opacity(time);
         int dim = Math.round(0x99 * opacity);
         if (dim > 0) graphics.fill(0, 0, width, height, tint(0xff050917, dim));
@@ -1344,6 +1528,7 @@ public final class ExchangeScreen extends Screen {
     private void drawFrame(GuiGraphics graphics, int mx, int my, float partial) {
         visibleLists.clear();
         orderTargets.clear();
+        portfolioTargets.clear();
         positionTargets.clear();
         positionBody = null;
         mouseX = mx;
@@ -1376,6 +1561,7 @@ public final class ExchangeScreen extends Screen {
         boolean modal = welcome || dialog != null;
         super.render(graphics, modal ? -1 : mx, modal ? -1 : my, partial);
         renderBalances(graphics);
+        if (tab == Tab.SETTINGS) renderThemePreviews(graphics);
         if (statusText != null && tick < statusUntil && dialog == null && !welcome) {
             Area notice = new Area(window.x() + 9, window.bottom() - 36, window.width() - 18, 17);
             surface(graphics, notice, PANEL);
@@ -1393,7 +1579,7 @@ public final class ExchangeScreen extends Screen {
             text(graphics, Component.literal("Project"), x + 32, y + 4, 96, TEXT, true);
             text(graphics, Component.literal("Crypto Exchange"), x + 32, y + 15, 87, VIOLET, true);
         }
-        graphics.hLine(window.x() + 2, window.right() - 3, window.y() + 33, LINE);
+        graphics.hLine(window.x() + 2, window.right() - 3, window.y() + 33, themed(LINE));
     }
 
     private void renderBalances(GuiGraphics graphics) {
@@ -1513,10 +1699,10 @@ public final class ExchangeScreen extends Screen {
         surface(graphics, chartPanel, CHART);
         if (chart.hasData() && chartPlot.height() >= 20) {
             boolean covered = shownDrawer().contains(mx, my) || dialog != null || welcome;
-            chart.render(graphics, chartText, chartPlot, covered ? -1 : mx, covered ? -1 : my,
-                    prefs.interval, prefs.volumeBars, prefs.line, prefs.autoScale,
+            var markerTooltip = chart.render(graphics, chartText, chartPlot, covered ? -1 : mx, covered ? -1 : my, prefs,
                     quote == null ? null : quote.price(), tradingLines(), !futures() && account != null && account.markerAsset() == prefs.asset
                             ? account.markers() : List.of());
+            if (markerTooltip != null) exactTooltip = markerTooltip;
         }
         if (quote == null || !chart.hasData()) {
             var raw = marketRows().get(prefs.asset);
@@ -1671,7 +1857,7 @@ public final class ExchangeScreen extends Screen {
             }
         }
         for (var order : orders()) {
-            if (order.asset() == prefs.asset) addLine(lines, "order_price", order.trigger(), VIOLET, () -> manageOrder(order));
+            if (order.asset() == prefs.asset) addLine(lines, "order_price", order.trigger(), VIOLET, () -> manageOrder(order, futures()));
         }
         return lines;
     }
@@ -1728,7 +1914,7 @@ public final class ExchangeScreen extends Screen {
             fitText(graphics, name, cell.x() + 2, cell.y() + 1, cell.width() - 4, MUTED);
             if (cell.contains(mouseX, mouseY) && textWidth(name, false) > cell.width() - 4) exactTooltip = title;
         }
-        graphics.hLine(header.x(), header.right() - 1, header.bottom(), LINE);
+        graphics.hLine(header.x(), header.right() - 1, header.bottom(), themed(LINE));
         if (positions.isEmpty()) {
             displayDataState(graphics, area, 3, true, false, "no_positions");
             return;
@@ -1789,22 +1975,6 @@ public final class ExchangeScreen extends Screen {
         return new Area(lowerPanel.x() + 5, lowerPanel.y() + 23, lowerPanel.width() - 10, lowerPanel.height() - 27);
     }
 
-    private void renderPositionRows(GuiGraphics graphics, List<ExchangeWire.Position> rows, Area body, int scroll, int rowHeight, int displacement) {
-        if (body.height() < 10) return;
-        if (rows.isEmpty()) { text(graphics, label("no_positions"), body.x() + 5, body.y() + 2, body.width() - 10, MUTED, false); return; }
-        graphics.enableScissor(body.x(), body.y(), body.right(), body.bottom());
-        for (int offset = 0; offset < body.height() / rowHeight + 1 && scroll + offset < rows.size(); offset++) {
-            var position = rows.get(scroll + offset);
-            int y = body.y() + offset * rowHeight - displacement;
-            drawRowBackground(graphics, body, y, rowHeight, position.id().equals(selectedPosition));
-            renderPortfolioPosition(graphics, body, y, position);
-            if (body.contains(mouseX, mouseY) && new Area(body.x(), y, body.width(), rowHeight).contains(mouseX, mouseY)) {
-                positionTooltip(position);
-            }
-        }
-        graphics.disableScissor();
-    }
-
     private void renderOrderRows(GuiGraphics graphics, Area body) {
         if (body.height() < 12) return;
         var rows = orders();
@@ -1823,7 +1993,7 @@ public final class ExchangeScreen extends Screen {
             Area cell = orderCell(header, column);
             fitText(graphics, label(headings[column]).getString(), cell.x() + 2, header.y() + 1, cell.width() - 4, MUTED);
         }
-        graphics.hLine(header.x(), header.right() - 1, header.bottom(), LINE);
+        graphics.hLine(header.x(), header.right() - 1, header.bottom(), themed(LINE));
         if (renderedCount == 0) {
             text(graphics, label("no_orders"), area.x() + 5, area.y() + 3, area.width() - 10, MUTED, false);
             return;
@@ -1881,27 +2051,6 @@ public final class ExchangeScreen extends Screen {
         }
         if (hovered) exactTooltip = label("exact_order", CompactAmounts.groupedExact(order.amount()),
                 CompactAmounts.groupedExact(order.trigger()));
-    }
-
-    private void renderPortfolioPosition(GuiGraphics graphics, Area body, int y, ExchangeWire.Position position) {
-        String[] columns = {position.asset().name(), label(position.side().toLowerCase(Locale.ROOT)).getString(),
-                position.leverage() + "×", CompactAmounts.previewQuote(position.entry()),
-                CompactAmounts.previewQuote(position.liquidation()), CompactAmounts.dollars(CompactAmounts.money(position.unrealized()))};
-        int width = body.width() / columns.length;
-        for (int i = 0; i < columns.length; i++) {
-            int color = switch (i) {
-                case 0 -> TEXT;
-                case 1 -> position.side().equals("LONG") ? GREEN : RED;
-                case 5 -> signColor(position.unrealized());
-                default -> MUTED;
-            };
-            fitText(graphics, columns[i], body.x() + 4 + i * width, y + 3, width - 5, color);
-        }
-    }
-
-    private static void drawRowBackground(GuiGraphics graphics, Area body, int y, int height, boolean selected) {
-        if (selected) graphics.fill(body.x(), y, body.right(), y + height, 0xff283052);
-        graphics.hLine(body.x() + 1, body.right() - 2, y + height - 1, LINE);
     }
 
     private List<MarketAsset> filteredAssets() {
@@ -1993,29 +2142,57 @@ public final class ExchangeScreen extends Screen {
 
     private void renderFooter(GuiGraphics graphics) {
         int y = window.bottom() - 13;
-        graphics.hLine(window.x() + 2, window.right() - 3, y - 3, LINE);
+        graphics.hLine(window.x() + 2, window.right() - 3, y - 3, themed(LINE));
         String status = marketStatusKey();
-        text(graphics, label(status), window.x() + 8, y, window.width() - 55,
+        int creditWidth = textWidth(CREDIT, false);
+        int creditX = window.right() - 2 - creditWidth;
+        text(graphics, label(status), window.x() + 8, y, creditX - window.x() - 14,
                 status.equals("connected") ? GREEN : MUTED, false);
-        text(graphics, Component.literal("v1.0.0"), window.right() - 39, y, 37, MUTED, false);
+        fitText(graphics, CREDIT, creditX, y, creditWidth, tint(MUTED, 128));
     }
 
     private void renderSettings(GuiGraphics graphics) {
-        text(graphics, label("settings"), content.x() + 10, content.y() + 10, 160, TEXT, true);
-        Area frame = settingsFrame();
-        pixelFrame(graphics, frame, CARD_FRAME, CHART);
-        fitText(graphics, label("chart_refresh").getString(), frame.x() + 6,
-                frame.y() + 6 + 3 * SETTINGS_ROW, frame.width() - 12, MUTED);
-        if (health != null) {
-            var message = Component.literal("Binance ").append(label("spot")).append(" ").append(health(health.spot()))
-                    .append("  ·  ").append(label("futures")).append(" ").append(health(health.futures()))
-                    .append("  ·  CoinGecko ").append(health(health.supply()));
-            text(graphics, message, content.x() + 10, content.y() + 21, content.width() - 20, MUTED, false);
+        for (var item : SettingsGroup.values()) {
+            Area group = settingsGroup(item);
+            pixelFrame(graphics, group, CARD_FRAME, CHART);
+            text(graphics, label(key(item)), group.x() + 5, group.y() + 3, group.width() - 10, TEXT, true);
+        }
+        Area charts = settingsGroup(SettingsGroup.CHARTS);
+        text(graphics, label("chart_refresh"), charts.x() + 5, charts.y() + 3 * settingsRow() + 2, charts.width() - 10, MUTED, false);
+        Area market = settingsGroup(SettingsGroup.MARKET_DATA);
+        var status = Component.literal("Binance ").append(label("spot")).append(" ").append(health(health == null ? "WAITING" : health.spot()))
+                .append(" · ").append(label("futures")).append(" ").append(health(health == null ? "WAITING" : health.futures()))
+                .append(" · CoinGecko ").append(health(health == null ? "WAITING" : health.supply()));
+        fitText(graphics, status.getString(), market.x() + 5, market.y() + settingsRow() + 2, market.width() - 10, MUTED);
+        if (market.contains(mouseX, mouseY)) exactTooltip = status;
+    }
+
+    private void renderThemePreviews(GuiGraphics graphics) {
+        Area group = settingsGroup(SettingsGroup.APPEARANCE);
+        for (Palette palette : Palette.values()) {
+            Area cell = themeCell(group, palette);
+            int swatch = 2;
+            int x = cell.right() - swatch * 5;
+            int y = cell.y() + (cell.height() - 6) / 2;
+            pixelFrame(graphics, new Area(x - 1, y - 1, swatch * 5 + 2, 8), LINE, CHART);
+            graphics.fill(x, y, x + swatch, y + 6, palette.background);
+            graphics.fill(x + swatch, y, x + swatch * 2, y + 6, palette.panel);
+            graphics.fill(x + swatch * 2, y, x + swatch * 3, y + 6, palette.button);
+            graphics.fill(x + swatch * 3, y, x + swatch * 4, y + 6, palette.accent);
+            graphics.fill(x + swatch * 4, y, x + swatch * 5, y + 6, palette.frame);
         }
     }
 
     private static Component health(String state) {
-        return label(state.equals("LIVE") ? "connected" : healthKey(state));
+        return label(switch (state) {
+            case "LIVE" -> "provider_connected";
+            case "RATE_LIMIT" -> "provider_limit";
+            case "API_ERROR" -> "provider_error";
+            case "OFFLINE" -> "provider_offline";
+            case "RETRYING" -> "provider_retrying";
+            case "PAIR" -> "pair_unavailable";
+            default -> "provider_waiting";
+        });
     }
 
     private Component marketStatus() {
@@ -2055,11 +2232,12 @@ public final class ExchangeScreen extends Screen {
         var valuesNow = account.portfolio();
         BigDecimal[] values = {account.equity(), account.free(), valuesNow == null ? null : valuesNow.spot(),
                 valuesNow == null ? null : valuesNow.futures(), account.stats().unrealized(),
-                valuesNow == null ? null : valuesNow.reserved(), account.pending()};
-        String[] labels = {"equity_total", "free", "spot_value", "futures_value", "unrealized", "reserved", "pending"};
+                valuesNow == null ? null : valuesNow.reserved(), account.pending(), account.stats().realized()};
+        String[] labels = {"equity_total", "free", "spot_value", "futures_value", "unrealized", "reserved", "pending", "realized"};
         for (int index = 0; index < labels.length; index++) {
             Area card = gridCard(grid, index, 4, portfolioCardHeight());
-            metric(graphics, card, label(labels[index]), values[index], index == 4 ? signColor(values[index]) : TEXT);
+            if (index == 0) portfolioTotal(graphics, card, values[0]);
+            else metric(graphics, card, label(labels[index]), values[index], index == 4 || index == 7 ? signColor(values[index]) : TEXT);
         }
         Area graph = portfolioGraph();
         Area distribution = distributionArea(graph);
@@ -2078,41 +2256,92 @@ public final class ExchangeScreen extends Screen {
         }
         renderDistribution(graphics, distribution);
 
-        var holdings = portfolioHoldings();
         Area body = portfolioBody();
-        if (body.height() <= 0) return;
-        var assetBar = bar(ListPane.ASSETS);
-        body = setupScroll(assetBar, body, holdings.size() + account.positions().size(), 21,
-                bodyScroll, value -> bodyScroll = value);
+        if (body.height() < 15) return;
+        int leftWidth = (body.width() - 6) / 2;
+        renderPortfolioColumn(graphics, new Area(body.x(), body.y(), leftWidth, body.height()), false);
+        renderPortfolioColumn(graphics, new Area(body.x() + leftWidth + 6, body.y(), body.width() - leftWidth - 6, body.height()), true);
+    }
+
+    private void renderPortfolioColumn(GuiGraphics graphics, Area column, boolean futureColumn) {
+        pixelFrame(graphics, column, CARD_FRAME, PANEL);
+        var title = label(futureColumn ? "futures" : "spot");
+        if (compactPortfolioLists()) title.append(expandedPortfolioLists ? " ▾" : " ▴");
+        text(graphics, title, column.x() + 6, column.y() + 4, column.width() - 12, TEXT, true);
+        var holdings = portfolioHoldings();
+        var positions = account.positions();
+        var orders = futureColumn ? account.futuresOrders() : account.spotOrders();
+        int assets = futureColumn ? positions.size() : holdings.size();
+        int orderHeading = 1 + Math.max(1, assets);
+        int count = orderHeading + 1 + Math.max(1, orders.size());
+        var scroll = bar(futureColumn ? ListPane.FUTURES_ASSETS : ListPane.ASSETS);
+        int rowHeight = 17;
+        int viewportHeight = Math.max(0, column.height() - 18);
+        if (viewportHeight <= 0) return;
+        var body = setupScroll(scroll, new Area(column.x() + 4, column.y() + 15, column.width() - 8,
+                        viewportHeight), count, rowHeight,
+                futureColumn ? futuresAssetScroll : spotAssetScroll, value -> {
+                    if (futureColumn) futuresAssetScroll = value;
+                    else spotAssetScroll = value;
+                });
         graphics.enableScissor(body.x(), body.y(), body.right(), body.bottom());
-        int offset = 0;
-        for (int i = assetBar.first(); i < holdings.size() && offset * 21 - assetBar.displacement() < body.height(); i++, offset++) {
-            var row = holdings.get(i);
-            int rowY = body.y() + offset * 21 - assetBar.displacement();
-            var tile = new Area(body.x(), rowY + 1, body.width(), 19);
-            rounded(graphics, tile, 5, tile.contains(mouseX, mouseY) ? 0xff302854 : i % 2 == 0 ? 0xff1d233b : 0xff181f34);
-            CoinAtlas.draw(graphics, row.asset().name(), body.x() + 5, rowY + 4, 13);
-            var quote = freshRow(row.asset(), false);
-            text(graphics, Component.literal(row.asset().displayName() + " · " + row.asset().name()), body.x() + 23,
-                    rowY + 6, Math.max(25, body.width() / 2 - 25), TEXT, false);
-            numberText(graphics, new Area(body.x() + body.width() / 2, rowY, body.width() / 4, 21), 1, row.total(), "", TEXT, true);
-            moneyText(graphics, new Area(body.x() + body.width() * 3 / 4, rowY, body.width() / 4, 21),
-                    quote == null ? null : quote.price().multiply(row.total()), " USDT", BLUE, true);
-            if (tile.contains(mouseX, mouseY) && mouseX < body.x() + body.width() * 3 / 4) exactTooltip = label("exact_holding",
-                    CompactAmounts.groupedExact(row.total()), CompactAmounts.groupedExact(row.free()));
-        }
-        int start = Math.max(0, assetBar.first() - holdings.size());
-        int rowsHeight = offset * 21;
-        if (holdings.isEmpty() && account.positions().isEmpty()) {
-            displayDataState(graphics, body, 2, true, false, "no_assets");
-        } else if (rowsHeight - assetBar.displacement() < body.height() && !account.positions().isEmpty()) {
-            int y = Math.min(body.bottom() - 1, body.y() + rowsHeight);
-            renderPositionRows(graphics, account.positions(),
-                    new Area(body.x(), y, body.width(), body.bottom() - y + assetBar.displacement()),
-                    start, 21, assetBar.displacement());
+        int y = body.y() - scroll.displacement();
+        for (int i = scroll.first(); i < count && y < body.bottom(); i++, y += rowHeight) {
+            Area tile = new Area(body.x(), y, body.width(), rowHeight - 1);
+            boolean hover = body.contains(mouseX, mouseY) && tile.contains(mouseX, mouseY);
+            if (i == 0 || i == orderHeading) {
+                graphics.hLine(tile.x() + 3, tile.right() - 4, tile.bottom() - 1, themed(LINE));
+                text(graphics, label(i == orderHeading ? "orders" : futureColumn ? "positions" : "assets"),
+                        tile.x() + 4, y + 3, tile.width() - 8, MUTED, true);
+            } else if ((i < orderHeading && assets == 0) || (i > orderHeading && orders.isEmpty())) {
+                text(graphics, label(i > orderHeading ? "no_orders" : futureColumn ? "no_positions" : "no_spot_assets"),
+                        tile.x() + 4, y + 3, tile.width() - 8, MUTED, false);
+            } else if (i > orderHeading) {
+                var order = orders.get(i - orderHeading - 1);
+                boolean positiveSide = order.side().equals("BUY") || order.side().equals("LONG");
+                portfolioRow(graphics, body, tile, i, order.asset(), label(order.side().toLowerCase(Locale.ROOT)).getString()
+                                + " · " + label(order.kind().toLowerCase(Locale.ROOT)).getString(),
+                        CompactAmounts.previewQuote(order.trigger()), positiveSide ? GREEN : RED, TEXT,
+                        () -> manageOrder(order, futureColumn));
+                if (hover) exactTooltip = label("exact_order", CompactAmounts.groupedExact(order.amount()), CompactAmounts.previewQuote(order.trigger()));
+            } else if (futureColumn) {
+                var position = positions.get(i - 1);
+                boolean longSide = position.side().equals("LONG");
+                portfolioRow(graphics, body, tile, i, position.asset(),
+                        label(longSide ? "long" : "short").getString() + " · " + position.leverage() + "×",
+                        moneyValue(position.unrealized()), longSide ? GREEN : RED, signColor(position.unrealized()), () -> {
+                            selectedPosition = position.id();
+                            managePosition(position);
+                        });
+                if (hover) positionTooltip(position);
+            } else {
+                var holding = holdings.get(i - 1);
+                var quote = freshRow(holding.asset(), false);
+                var value = quote == null ? null : quote.price().multiply(holding.total());
+                portfolioRow(graphics, body, tile, i, holding.asset(), CompactAmounts.compactQuantity(holding.total()),
+                        CompactAmounts.dollars(CompactAmounts.money(value)), MUTED, TEXT, () -> manageAsset(holding));
+                if (hover) exactTooltip = label("exact_holding", CompactAmounts.groupedExact(holding.total()), CompactAmounts.groupedExact(holding.free()));
+            }
         }
         graphics.disableScissor();
-        assetBar.render(graphics, mouseX, mouseY);
+        scroll.render(graphics, mouseX, mouseY);
+    }
+
+    private void portfolioRow(GuiGraphics graphics, Area body, Area tile, int index, MarketAsset asset,
+                              String detail, String value, int detailColor, int valueColor, Runnable action) {
+        boolean hover = body.contains(mouseX, mouseY) && tile.contains(mouseX, mouseY);
+        rounded(graphics, tile, 4, hover ? 0xff38315a : index % 2 == 0 ? 0xff1d233b : 0xff181f33);
+        CoinAtlas.draw(graphics, asset.name(), tile.x() + 4, tile.y() + 2, 12);
+        int width = tile.width() - 22;
+        int detailX = tile.x() + 19 + width * 45 / 100;
+        int valueX = tile.x() + 19 + width * 73 / 100;
+        String name = asset.name() + " · " + asset.displayName();
+        fitText(graphics, name, tile.x() + 19, tile.y() + 4, detailX - tile.x() - 22, TEXT);
+        fitText(graphics, detail, detailX, tile.y() + 4, valueX - detailX - 3, detailColor);
+        int valueWidth = Math.min(tile.right() - 4 - valueX, textWidth(value, false));
+        fitText(graphics, value, tile.right() - 4 - valueWidth, tile.y() + 4, valueWidth, valueColor);
+        int top = Math.max(body.y(), tile.y()), bottom = Math.min(body.bottom(), tile.bottom());
+        portfolioTargets.add(new PortfolioTarget(new Area(tile.x(), top, tile.width(), bottom - top), action));
     }
 
     private List<ExchangeWire.Holding> portfolioHoldings() {
@@ -2130,14 +2359,40 @@ public final class ExchangeScreen extends Screen {
                 Math.max(content.height() < 190 ? 54 : 63, Math.min(178, (content.height() - 83) / 2)));
     }
 
+    private boolean compactPortfolioLists() {
+        return content.bottom() - portfolioGraph().bottom() - 10 < 52;
+    }
+
     private Area portfolioBody() {
-        int y = portfolioGraph().bottom() + 5;
+        int y = expandedPortfolioLists && compactPortfolioLists() ? portfolioCards().bottom() + 4 : portfolioGraph().bottom() + 5;
         return new Area(content.x() + 8, y, content.width() - 16, Math.max(0, content.bottom() - y - 5));
     }
 
     private static Area gridCard(Area area, int index, int columns, int height) {
         int width = Math.max(12, area.width() / columns);
         return new Area(area.x() + index % columns * width, area.y() + index / columns * (height + 3), width - 3, height);
+    }
+
+    private void portfolioTotal(GuiGraphics graphics, Area card, BigDecimal total) {
+        pixelFrame(graphics, card, CARD_FRAME, 0xff20223b);
+        int width = card.width() - 12;
+        fitText(graphics, label("equity_total").getString(), card.x() + 6, card.y() + 1, width, MUTED, .81F);
+        fitText(graphics, CompactAmounts.dollars(CompactAmounts.money(total)), card.x() + 6, card.y() + 8, width, TEXT, .88F);
+        hoverMoney(card, total, "$");
+        var change = account.partial() ? null : dailyChange;
+        String amount = change == null ? label("stat_na").getString() : signedMoney(change.usdt()) + " USDT";
+        String percent = change == null ? "" : change.percent() == null ? " (" + label("stat_na").getString() + ")"
+                : " (" + signedMoney(change.percent()) + "%)";
+        fitText(graphics, label("day_change").getString() + " · " + amount + percent,
+                card.x() + 6, card.y() + 15, width, change == null ? MUTED : signColor(change.usdt()), .81F);
+        if (change != null && card.contains(mouseX, mouseY)) {
+            exactTooltip = label("equity_total").append(" · " + CompactAmounts.moneyFull(total) + " USDT")
+                    .append("\n").append(label("day_change")).append(" · " + amount + percent);
+        }
+    }
+
+    private static String signedMoney(BigDecimal value) {
+        return (value.signum() > 0 ? "+" : "") + CompactAmounts.moneyFull(value);
     }
 
     private void metric(GuiGraphics graphics, Area area, Component title, BigDecimal value, int color) {
@@ -2164,27 +2419,6 @@ public final class ExchangeScreen extends Screen {
         graphics.pose().popPose();
     }
 
-    private void statCard(GuiGraphics graphics, Area card, String title, BigDecimal value, int color, String unit) {
-        pixelFrame(graphics, card, CARD_FRAME, 0xff20253e);
-        int middle = card.x() + card.width() / 2;
-        int max = card.width() - 14;
-        float numberScale = card.height() < 39 ? 1.22F : 1.48F;
-        float titleScale = card.height() < 39 ? .94F : 1.12F;
-        boolean currency = unit.equals("USDT");
-        int line = font.lineHeight;
-        int titleLine = (int) Math.ceil(line * titleScale) + 1;
-        int amountLine = (int) Math.ceil(line * numberScale);
-        int block = titleLine + amountLine + (currency ? (int) Math.ceil(line * .78F) + 1 : 0);
-        int top = card.y() + Math.max(3, (card.height() - block) / 2);
-        int amountY = top + titleLine;
-        centerScaled(graphics, title, middle, top, max, titleScale, MUTED, false);
-        centerScaled(graphics, CompactAmounts.money(value) + (value == null || !unit.equals("%") ? "" : "%"),
-                middle, amountY, max, numberScale, value != null && value.signum() == 0 ? MUTED : color, true);
-        if (currency) centerScaled(graphics, unit, middle, amountY + amountLine + 1, max, .78F, MUTED, false);
-        if (!unit.isBlank()) hoverMoney(card, value, unit.equals("%") ? "%" : " " + unit);
-        else hoverExact(card, value, "");
-    }
-
     private Area distributionArea(Area graph) {
         return new Area(graph.right() + 5, graph.y(), content.right() - graph.right() - 13, graph.height());
     }
@@ -2200,9 +2434,7 @@ public final class ExchangeScreen extends Screen {
         int cx = area.x() + radius + 5, cy = area.y() + 15 + radius;
         portfolioRing.render(graphics, cx, cy, radius);
         int center = Math.max(10, (int) (radius * 1.26));
-        float ringScale = Math.min(1.8F, radius / 14F);
-        centerScaled(graphics, CompactAmounts.money(account.equity()), cx, cy - Math.min(12, radius / 2), center, ringScale, GREEN, true);
-        centerScaled(graphics, "USDT", cx, cy + Math.min(4, radius / 4), center, Math.min(.83F, radius / 16F), MUTED, false);
+        renderRingTotal(graphics, cx, cy, radius, center);
         hoverMoney(new Area(cx - center / 2, cy - radius / 2, center, radius), account.equity(), " USDT");
         PortfolioRing.Segment hovered = portfolioRing.hover(cx, cy, radius, mouseX, mouseY);
         int x = cx + radius + 7, y = area.y() + 18;
@@ -2217,10 +2449,10 @@ public final class ExchangeScreen extends Screen {
             var label = allocationName(name);
             int max = legend.width() - 1;
             if (max < 15) break;
-            if (name.equals("futures") || name.equals("reserved")) rounded(graphics, new Area(x, y, 7, 7), 3, segment.color());
+            if (name.equals("futures") || name.equals("reserved")) rounded(graphics, new Area(x, y, 7, 7), 3, segment.baseColor());
             else CoinAtlas.draw(graphics, name, x, y, 9);
             int shareWidth = Math.min(46, max / 2);
-            text(graphics, label, x + 11, y, max - shareWidth - 12, segment.color(), false);
+            text(graphics, label, x + 11, y, max - shareWidth - 12, segment.baseColor(), false);
             moneyText(graphics, new Area(x + 10, y + 8, max - 10, 12), segment.entry().value(), " USDT", TEXT, false);
             moneyText(graphics, new Area(legend.right() - shareWidth, y - 2, shareWidth, 12),
                     segment.percentage(), "%", MUTED, true);
@@ -2232,65 +2464,151 @@ public final class ExchangeScreen extends Screen {
                 CompactAmounts.moneyFull(hovered.entry().value()), CompactAmounts.money(hovered.percentage()));
     }
 
+    private void renderRingTotal(GuiGraphics graphics, int x, int y, int radius, int maxWidth) {
+        String amount = CompactAmounts.money(portfolioRing.total()), unit = "USDT";
+        var amountBounds = ringTextBounds(amount, true);
+        var unitBounds = ringTextBounds(unit, false);
+        float amountScale = Math.min(Math.min(1.8F, radius / 14F), maxWidth / (float) Math.max(1, textWidth(amount, true)));
+        float unitScale = Math.min(Math.min(.83F, radius / 16F), maxWidth / (float) Math.max(1, textWidth(unit, false)));
+        int gap = Math.max(1, radius / 10);
+        float fit = Math.min(1F, (radius * 1.12F - gap) / (amountBounds.height() * amountScale + unitBounds.height() * unitScale));
+        amountScale *= fit;
+        unitScale *= fit;
+        float height = amountBounds.height() * amountScale + gap + unitBounds.height() * unitScale;
+        float top = y - height / 2;
+        graphics.pose().pushPose();
+        graphics.pose().translate(0, top - amountBounds.top() * amountScale, 0);
+        centerScaled(graphics, amount, x, 0, maxWidth, amountScale, GREEN, true);
+        graphics.pose().popPose();
+        graphics.pose().pushPose();
+        graphics.pose().translate(0, top + amountBounds.height() * amountScale + gap - unitBounds.top() * unitScale, 0);
+        centerScaled(graphics, unit, x, 0, maxWidth, unitScale, MUTED, false);
+        graphics.pose().popPose();
+    }
+
+    private ModernExchangeFont.VerticalBounds ringTextBounds(String value, boolean bold) {
+        return prefs.modernFont ? modern().verticalBounds(font, value, bold) : new ModernExchangeFont.VerticalBounds(0, font.lineHeight);
+    }
+
     private static Component allocationName(String name) {
         return name.equals("futures") || name.equals("reserved") ? label(name) : Component.literal(name);
     }
 
+    private record StatMetric(String key, String value, String exact, int color) {}
+    private record StatGroup(String key, List<StatMetric> metrics) {}
+
     private void renderStatistics(GuiGraphics graphics) {
-        if (account == null) return;
-        var stats = account.stats();
-        BigDecimal winRate = stats.exits() == 0 ? null : BigDecimal.valueOf(stats.wins()).movePointRight(2)
-                .divide(BigDecimal.valueOf(stats.exits()), 12, RoundingMode.HALF_EVEN);
-        String[] keys = {"realized", "unrealized", "trade_count", "wins", "losses", "win_rate", "liquidations", "fees"};
-        BigDecimal[] values = {stats.realized(), stats.unrealized(), BigDecimal.valueOf(stats.trades()),
-                BigDecimal.valueOf(stats.wins()), BigDecimal.valueOf(stats.losses()), winRate,
-                BigDecimal.valueOf(stats.liquidations()), stats.legacyFees() && stats.fees().signum() == 0 ? null : stats.fees()};
-        Area area = new Area(content.x() + 9, content.y() + 32, content.width() - 18, content.height() - 37);
-        int columns = area.width() >= 310 ? 4 : 2;
-        int rows = 2 + (keys.length + columns - 1) / columns;
-        int height = Math.max(37, Math.min(57, (area.height() - 28) / rows - 6));
-        int step = height + 6;
+        var lifetime = statisticsPeriod == 4 && statisticsMarket == PortfolioAnalytics.Market.ALL ? account.stats() : null;
+        var summary = statisticsSummary;
+        BigDecimal realized = lifetime != null ? lifetime.realized() : summary == null ? null : summary.realized();
+        BigDecimal unrealized = statisticsPeriod == 4 ? unrealizedByMarket(statisticsMarket) : null;
+        BigDecimal total = unrealized == null || realized == null ? null : realized.add(unrealized);
+        long wins = lifetime != null ? lifetime.wins() : summary == null ? -1 : summary.wins();
+        long losses = lifetime != null ? lifetime.losses() : summary == null ? -1 : summary.losses();
+        long exits = lifetime != null ? lifetime.exits() : summary == null ? -1 : summary.exits();
+        BigDecimal winRate = wins < 0 || exits < 1 ? null : PortfolioAnalytics.divide(
+                BigDecimal.valueOf(wins).movePointRight(2), BigDecimal.valueOf(exits));
+
+        BigDecimal fees = lifetime != null ? lifetime.legacyFees() && lifetime.fees().signum() == 0 ? null : lifetime.fees()
+                : summary == null ? null : summary.fees();
+        List<StatGroup> groups = List.of(
+                new StatGroup("account_overview", List.of(
+                        stat("deposits", lifetime != null ? lifetime.deposits() : summary == null ? null : summary.deposits(), " USDT", VIOLET),
+                        stat("withdrawals", lifetime != null ? lifetime.withdrawals() : summary == null ? null : summary.withdrawals(), " USDT", VIOLET),
+                        stat(lifetime != null && lifetime.legacyFees() && fees != null ? "fees_known" : "fees", fees, " USDT", VIOLET),
+                        stat("turnover", lifetime != null ? lifetime.turnover() : summary == null ? null : summary.turnover(), " USDT", VIOLET))),
+                new StatGroup("profit_loss", List.of(
+                        pnlStat("realized", realized), pnlStat("unrealized", unrealized), pnlStat("total_pnl", total),
+                        pnlStat("best_trade", summary == null ? null : summary.best()),
+                        pnlStat("worst_trade", summary == null ? null : summary.worst()),
+                        pnlStat("average_profit", summary == null ? null : summary.averageProfit()),
+                        pnlStat("average_loss", summary == null ? null : summary.averageLoss()),
+                        stat("profit_factor", summary == null ? null : summary.profitFactor(), "", VIOLET))),
+                new StatGroup("trading_performance", List.of(
+                        statCount("trade_count", lifetime != null ? lifetime.trades() : summary == null ? -1 : summary.trades(), VIOLET),
+                        statCount("wins", wins, GREEN), statCount("losses", losses, RED),
+                        stat("win_rate", winRate, "%", VIOLET),
+                        statCount("liquidations", lifetime != null ? lifetime.liquidations() : summary == null ? -1 : summary.liquidations(), VIOLET),
+                        new StatMetric("long_short_ratio", summary == null ? null : summary.longShort(), null, VIOLET))));
+
+        Area view = new Area(content.x() + 8, content.y() + 52, content.width() - 16, content.height() - 57);
+        int columns = view.width() >= 365 ? 4 : view.width() >= 220 ? 3 : 2;
+        int cardHeight = 28, row = cardHeight + 3;
+        int totalHeight = groups.stream().mapToInt(group -> statisticsGroupHeight(group, columns, row) + 5).sum() + 22;
+        int step = 12;
         var scroll = bar(ListPane.STATISTICS);
-        area = setupScroll(scroll, area, rows + 1, step, bodyScroll, value -> bodyScroll = value);
-        graphics.enableScissor(area.x(), area.y(), area.right(), area.bottom());
-        int top = area.y() - scroll.first() * step - scroll.displacement();
-        if (top + height > area.y()) {
-            Area firstRow = new Area(area.x(), top, area.width(), height);
-            statCard(graphics, gridCard(firstRow, 0, 2, height), label("deposits").getString(), stats.deposits(), VIOLET, "USDT");
-            statCard(graphics, gridCard(firstRow, 1, 2, height), label("withdrawals").getString(), stats.withdrawals(), VIOLET, "USDT");
-        }
-        if (top + step + height > area.y()) {
-            Area turnover = new Area(area.x(), top + step, area.width() - 3, height);
-            statCard(graphics, turnover, label("turnover").getString(), stats.turnover(), VIOLET, "USDT");
-        }
-        for (int i = 0; i < keys.length; i++) {
-            int y = top + (2 + i / columns) * step;
-            if (y >= area.bottom() || y + height <= area.y()) continue;
-            Area card = gridCard(new Area(area.x(), y, area.width(), height), i % columns, columns, height);
-            int color = i < 2 ? signColor(values[i]) : i == 3 ? GREEN : i == 4 ? RED : VIOLET;
-            String key = i == 7 && stats.legacyFees() && values[i] != null ? "fees_known" : keys[i];
-            statCard(graphics, card, label(key).getString(), values[i], color, i == 5 ? "%" : i < 2 || i == 7 ? "USDT" : "");
-        }
-        int ratioY = top + rows * step;
-        if (ratioY < area.bottom() && ratioY + 29 > area.y()) {
-            Area ratio = new Area(area.x(), ratioY, area.width() - 3, 29);
-            pixelFrame(graphics, ratio, CARD_FRAME, 0xff20253e);
-            Area track = new Area(ratio.x() + 6, ratio.y() + 5, ratio.width() - 12, 7);
-            long exited = stats.wins() + stats.losses();
-            rounded(graphics, track, 3, exited == 0 ? LINE : RED);
-            if (exited > 0) {
-                int green = (int) Math.round(track.width() * (double) stats.wins() / exited);
-                if (green > 0) {
-                    graphics.enableScissor(track.x(), track.y(), track.x() + green, track.bottom());
-                    rounded(graphics, track, 3, GREEN);
-                    graphics.disableScissor();
+        Area body = setupScroll(scroll, view, (totalHeight + step - 1) / step, step, bodyScroll, value -> bodyScroll = value);
+        graphics.enableScissor(body.x(), body.y(), body.right(), body.bottom());
+        int top = body.y() - scroll.first() * step - scroll.displacement();
+        for (var group : groups) {
+            int height = statisticsGroupHeight(group, columns, row);
+            if (top < body.bottom() && top + height > body.y()) {
+                Area panel = new Area(body.x(), top, body.width(), height);
+                pixelFrame(graphics, panel, CARD_FRAME, CHART);
+                text(graphics, label(group.key()), panel.x() + 6, top + 4, panel.width() - 12, TEXT, true);
+                Area grid = new Area(panel.x() + 5, top + 15, panel.width() - 7, height - 15);
+                for (int i = 0; i < group.metrics().size(); i++) {
+                    var item = group.metrics().get(i);
+                    Area card = new Area(grid.x() + i % columns * (grid.width() / columns),
+                            grid.y() + i / columns * row, grid.width() / columns - 3, cardHeight);
+                    pixelFrame(graphics, card, CARD_FRAME, 0xff20253e);
+                    fitText(graphics, label(item.key()).getString(), card.x() + 5, card.y() + 4, card.width() - 10, MUTED);
+                    fitText(graphics, item.value() == null ? label("stat_na").getString() : item.value(),
+                            card.x() + 5, card.y() + 15, card.width() - 10, item.value() == null ? MUTED : item.color());
+                    if (item.exact() != null && body.contains(mouseX, mouseY) && card.contains(mouseX, mouseY)) {
+                        exactTooltip = label(item.key()).append(" · " + item.exact());
+                    }
                 }
             }
-            fitText(graphics, label("win_loss_count", stats.wins(), stats.losses()).getString(),
-                    track.x(), ratio.y() + 16, track.width(), MUTED);
+            top += height + 5;
         }
+        renderWinRate(graphics, new Area(body.x(), top, body.width(), 22), wins, losses, exits, winRate);
         graphics.disableScissor();
         scroll.render(graphics, mouseX, mouseY);
+    }
+
+    private static int statisticsGroupHeight(StatGroup group, int columns, int row) {
+        return 17 + (group.metrics().size() + columns - 1) / columns * row;
+    }
+
+    private void renderWinRate(GuiGraphics graphics, Area area, long wins, long losses, long exits, BigDecimal winRate) {
+        pixelFrame(graphics, area, CARD_FRAME, CHART);
+        Area track = new Area(area.x() + 6, area.y() + 4, area.width() - 12, 5);
+        rounded(graphics, track, 2, LINE);
+        if (winRate != null) {
+            int green = (int) Math.round(track.width() * winRate.doubleValue() / 100);
+            int red = Math.min(track.width() - green, (int) Math.round(track.width() * (double) losses / exits));
+            if (red > 0) rounded(graphics, new Area(track.right() - red, track.y(), red, track.height()), 2, RED);
+            if (green > 0) rounded(graphics, new Area(track.x(), track.y(), green, track.height()), 2, GREEN);
+        }
+        var detail = wins < 0 || losses < 0 ? label("win_rate").append(" · ").append(label("stat_na"))
+                : label("win_loss_count", wins, losses);
+        fitText(graphics, detail.getString(), track.x(), area.y() + 11, track.width(), MUTED);
+    }
+
+    private BigDecimal unrealizedByMarket(PortfolioAnalytics.Market market) {
+        if (market == PortfolioAnalytics.Market.ALL) return account.stats().unrealized();
+        BigDecimal futuresPnl = BigDecimal.ZERO;
+        for (var position : account.positions()) {
+            if (position.unrealized() == null) return null;
+            futuresPnl = futuresPnl.add(position.unrealized());
+        }
+        if (market == PortfolioAnalytics.Market.FUTURES) return futuresPnl;
+        BigDecimal unrealized = account.stats().unrealized();
+        return unrealized == null ? null : unrealized.subtract(futuresPnl);
+    }
+
+    private static StatMetric pnlStat(String key, BigDecimal value) {
+        return stat(key, value, " USDT", signColor(value));
+    }
+
+    private static StatMetric stat(String key, BigDecimal value, String unit, int color) {
+        return new StatMetric(key, value == null ? null : CompactAmounts.money(value) + unit,
+                value == null ? null : CompactAmounts.moneyFull(value) + unit, color);
+    }
+
+    private static StatMetric statCount(String key, long count, int color) {
+        return new StatMetric(key, count < 0 ? null : CompactAmounts.groupedExact(BigDecimal.valueOf(count)), null, color);
     }
 
     private static int signColor(BigDecimal value) {
@@ -2315,7 +2633,7 @@ public final class ExchangeScreen extends Screen {
                 historyRightText(graphics, cell, headingY + 1, title, MUTED);
             } else fitText(graphics, title, cell.x() + 4, headingY + 1, cell.width() - 8, MUTED);
         }
-        graphics.hLine(heading.x(), heading.right() - 1, top - 1, LINE);
+        graphics.hLine(heading.x(), heading.right() - 1, top - 1, themed(LINE));
         if (unavailable || rows.isEmpty()) {
             displayDataState(graphics, body, 3, header ? historyLoaded : recentLoaded, unavailable, "no_history");
             return;
@@ -2458,6 +2776,7 @@ public final class ExchangeScreen extends Screen {
         if (max <= 0) return;
         String string = value.getString();
         if (string.isEmpty()) return;
+        color = themed(color);
         if (prefs.modernFont && modern().draw(graphics, font, string, x, y, max, color, bold)) return;
         if (font.width(value) <= max) graphics.drawString(font, value, x, y, color, false);
         else graphics.drawString(font, font.plainSubstrByWidth(string, Math.max(1, max - 7)) + "…", x, y, color, false);
@@ -2466,10 +2785,6 @@ public final class ExchangeScreen extends Screen {
     private record TooltipSpan(String value, int color, int width) {}
 
     private void drawTooltip(GuiGraphics graphics, Component message, int mx, int my) {
-        if (!prefs.modernStyle && !prefs.modernFont && !message.getString().contains("\n")) {
-            graphics.renderTooltip(font, message, mx, my);
-            return;
-        }
         List<List<TooltipSpan>> lines = new ArrayList<>();
         lines.add(new ArrayList<>());
         message.visit((style, value) -> {
@@ -2537,6 +2852,8 @@ public final class ExchangeScreen extends Screen {
         scrollBars.values().forEach(ListScroll::release);
         if (chartDrag) chart.finishPan();
         chartDrag = chartMoved = false;
+        axisDrag = null;
+        lastAxisClick = null;
         modalRevision++;
     }
 
@@ -2553,6 +2870,8 @@ public final class ExchangeScreen extends Screen {
         cashForm = CashForm.NONE;
         modalCoin = null;
         assetDetails = false;
+        detailHolding = null;
+        detailPosition = null;
         modalInput = modalSecond = null;
         modalSlider = null;
         if (dialog.inputAction() != null) createModalInput();
@@ -2565,8 +2884,8 @@ public final class ExchangeScreen extends Screen {
         int buttons = choiceBox(area, 0, 2).y();
         int x = area.x() + 11, width = area.width() - 22;
         modalInput = new ExchangeField(font, new Area(x, buttons - (editingOrder == null ? 43 : 65), width, 18),
-                editingOrder == null ? label(protectionForm ? "price_usdt" : "input") : label(futures() ? "margin" : "quantity"),
-                prefs.modernStyle, this::fieldFont, () -> prefs.animationSpeed);
+                editingOrder == null ? label(protectionForm ? "price_usdt" : "input") : label(editingFuturesOrder ? "margin" : "quantity"),
+                this::fieldFont, () -> prefs.animationSpeed);
         modalInput.setMaxLength(50);
         modalInput.setFilter(editingOrder == null ? ExchangeScreen::decimalInput : ExchangeScreen::amountInput);
         modalInput.setValue(first);
@@ -2574,7 +2893,7 @@ public final class ExchangeScreen extends Screen {
         if (protectionForm) modalInput.setResponder(value -> { if (!updatingProtection) modalReturn = null; });
         if (editingOrder != null) {
             modalSecond = new ExchangeField(font, new Area(x, buttons - 43, width, 18), label("threshold"),
-                    prefs.modernStyle, this::fieldFont, () -> prefs.animationSpeed);
+                    this::fieldFont, () -> prefs.animationSpeed);
             modalSecond.setMaxLength(50);
             modalSecond.setFilter(ExchangeScreen::decimalInput);
             modalSecond.setValue(second);
@@ -2583,6 +2902,10 @@ public final class ExchangeScreen extends Screen {
 
     private Area modalBox() {
         int w = Math.min(418, window.width() - 26);
+        if (!welcome && hasPortfolioDetails()) {
+            int h = Math.min(window.height() - 12, detailPosition == null ? 145 : 304);
+            return new Area(window.x() + (window.width() - w) / 2, window.y() + (window.height() - h) / 2, w, h);
+        }
         if (!welcome && assetDetails) {
             int h = Math.min(window.height() - 12, 186);
             return new Area(window.x() + (window.width() - w) / 2, window.y() + (window.height() - h) / 2, w, h);
@@ -2613,7 +2936,7 @@ public final class ExchangeScreen extends Screen {
     }
 
     private Area choiceBox(Area dialogBox, int index, int total) {
-        int columns = total == 1 ? 1 : 2;
+        int columns = total == 1 ? 1 : hasPortfolioDetails() && dialogBox.width() >= 230 && total > 4 ? 3 : 2;
         int w = (dialogBox.width() - 22 - (columns - 1) * 5) / columns;
         int rows = (total + columns - 1) / columns;
         return new Area(dialogBox.x() + 11 + (index % columns) * (w + 5),
@@ -2623,7 +2946,7 @@ public final class ExchangeScreen extends Screen {
     private void renderDialog(GuiGraphics graphics, int mx, int my, float partial) {
         graphics.pose().pushPose();
         graphics.pose().translate(0, 0, 350);
-        graphics.fill(window.x(), window.y(), window.right(), window.bottom(), 0xa4050816);
+        graphics.fill(window.x(), window.y(), window.right(), window.bottom(), themed(0xa4050816));
         Area area = modalBox();
         surface(graphics, area, PANEL);
         if (cashForm != CashForm.NONE) {
@@ -2643,7 +2966,7 @@ public final class ExchangeScreen extends Screen {
         var description = welcome ? label("welcome_text") : dialog.description();
         int y = area.y() + (welcome ? 22 : 10);
         if (modalCoin != null) {
-            String name = modalCoin.displayName();
+            String name = modalCoin.displayName() + (hasPortfolioDetails() ? " · " + modalCoin.name() : "");
             int nameWidth = Math.min(textWidth(name, true), area.width() - 48);
             int start = area.x() + (area.width() - 25 - nameWidth) / 2;
             CoinAtlas.draw(graphics, modalCoin.name(), start, y, 20);
@@ -2652,23 +2975,8 @@ public final class ExchangeScreen extends Screen {
         }
         var choices = dialogChoices();
         int bottom = modalInput != null ? modalInput.getY() - (protectionForm ? 20 : 0) : choiceBox(area, 0, Math.max(1, choices.size())).y() - 2;
-        int wrap = area.width() - 28;
-        var lines = font.split(description, wrap);
-        int firstLineEnd = description.getString().indexOf('\n');
-        String title = firstLineEnd < 0 ? description.getString() : description.getString().substring(0, firstLineEnd);
-        int titleLines = welcome ? 0 : font.split(Component.literal(title), wrap).size();
-        var bar = bar(ListPane.MODAL);
-        var body = setupScroll(bar, new Area(area.x() + 10, y, area.width() - 20, Math.max(1, bottom - y)),
-                lines.size(), 11, modalScroll, value -> modalScroll = value);
-        graphics.enableScissor(body.x(), body.y(), body.right(), body.bottom());
-        int lineY = y - bar.displacement();
-        for (int i = bar.first(); i < lines.size() && lineY < body.bottom(); i++, lineY += 11) {
-            Component line = Component.literal(formatted(lines.get(i)));
-            if (i < titleLines) modalTitle(graphics, area, line, lineY, TEXT);
-            else text(graphics, line, body.x() + 1, lineY, body.width() - 2, TEXT, false);
-        }
-        graphics.disableScissor();
-        bar.render(graphics, mouseX, mouseY);
+        if (hasPortfolioDetails()) renderPortfolioDetails(graphics, area, y, bottom);
+        else renderDialogDescription(graphics, area, description, y, bottom);
         if (protectionForm) {
             for (int index = 0; index < 5; index++) {
                 var option = option(protectionForStop, index);
@@ -2688,6 +2996,92 @@ public final class ExchangeScreen extends Screen {
             paintButton(graphics, box, choice.label(), false, choice.color(), box.contains(mx, my), false);
         }
         graphics.pose().popPose();
+    }
+
+    private boolean hasPortfolioDetails() { return detailHolding != null || detailPosition != null; }
+
+    private record DetailValue(String label, String value, int color) {}
+
+    private void renderPortfolioDetails(GuiGraphics graphics, Area area, int y, int bottom) {
+        List<List<DetailValue>> groups;
+        if (detailHolding != null) {
+            var latest = holding(detailHolding.asset());
+            var item = latest == null ? detailHolding : latest;
+            var quote = freshRow(item.asset(), false);
+            groups = List.of(List.of(
+                    new DetailValue("total", CompactAmounts.groupedExact(item.total()), TEXT),
+                    new DetailValue("available", CompactAmounts.groupedExact(item.free()), TEXT),
+                    new DetailValue("reserved", CompactAmounts.groupedExact(item.total().subtract(item.free())), TEXT),
+                    new DetailValue("current_value", moneyValue(quote == null ? null : quote.price().multiply(item.total())), TEXT)));
+        } else {
+            var latest = position(detailPosition.id());
+            var item = latest == null ? detailPosition : latest;
+            var quote = freshRow(item.asset(), true);
+            boolean longSide = item.side().equals("LONG");
+            BigDecimal roe = item.unrealized() == null || item.margin().signum() == 0 ? null
+                    : item.unrealized().movePointRight(2).divide(item.margin(), 2, RoundingMode.HALF_UP);
+            groups = List.of(
+                    List.of(new DetailValue("direction", label(longSide ? "long" : "short").getString(), longSide ? GREEN : RED),
+                            new DetailValue("margin_type", label("isolated").getString(), TEXT),
+                            new DetailValue("margin", moneyValue(item.margin()), TEXT),
+                            new DetailValue("leverage", item.leverage() + "×", TEXT),
+                            new DetailValue("size_label", moneyValue(item.size()), TEXT),
+                            new DetailValue("pnl", moneyValue(item.unrealized()), signColor(item.unrealized())),
+                            new DetailValue("roe", CompactAmounts.groupedExact(roe) + (roe == null ? "" : "%"), signColor(roe))),
+                    List.of(new DetailValue("entry", CompactAmounts.previewQuote(item.entry()), TEXT),
+                            new DetailValue("current_price", CompactAmounts.previewQuote(quote == null ? null : quote.mark()), TEXT),
+                            new DetailValue("liquidation", CompactAmounts.previewQuote(item.liquidation()), ORANGE)),
+                    List.of(new DetailValue("stop_loss", protectionPrice(item.stop()), TEXT),
+                            new DetailValue("take_profit", protectionPrice(item.take()), TEXT),
+                            new DetailValue("trailing_stop", label("unavailable").getString(), MUTED)));
+        }
+        int rowHeight = 14;
+        int rows = groups.stream().mapToInt(List::size).sum() + groups.size() - 1;
+        var scroll = bar(ListPane.MODAL);
+        Area body = setupScroll(scroll, new Area(area.x() + 11, y, area.width() - 22, Math.max(1, bottom - y)),
+                rows, rowHeight, modalScroll, value -> modalScroll = value);
+        graphics.enableScissor(body.x(), body.y(), body.right(), body.bottom());
+        int top = body.y() - scroll.first() * rowHeight - scroll.displacement();
+        for (var group : groups) {
+            pixelFrame(graphics, new Area(body.x(), top, body.width(), group.size() * rowHeight), CARD_FRAME, CHART);
+            for (var value : group) {
+                int middle = body.x() + body.width() / 2;
+                fitText(graphics, label(value.label()).getString(), body.x() + 5, top + 3, middle - body.x() - 8, MUTED);
+                fitText(graphics, value.value(), middle, top + 3, body.right() - middle - 5, value.color());
+                top += rowHeight;
+            }
+            top += rowHeight;
+        }
+        graphics.disableScissor();
+        scroll.render(graphics, mouseX, mouseY);
+    }
+
+    private static String protectionPrice(BigDecimal value) {
+        return value == null || value.signum() <= 0 ? "—" : CompactAmounts.previewQuote(value);
+    }
+
+    private static String moneyValue(BigDecimal value) {
+        return value == null ? "—" : CompactAmounts.moneyFull(value) + " USDT";
+    }
+
+    private void renderDialogDescription(GuiGraphics graphics, Area area, Component description, int y, int bottom) {
+        int wrap = area.width() - 28;
+        var lines = font.split(description, wrap);
+        int firstLineEnd = description.getString().indexOf('\n');
+        String title = firstLineEnd < 0 ? description.getString() : description.getString().substring(0, firstLineEnd);
+        int titleLines = welcome ? 0 : font.split(Component.literal(title), wrap).size();
+        var scroll = bar(ListPane.MODAL);
+        var body = setupScroll(scroll, new Area(area.x() + 10, y, area.width() - 20, Math.max(1, bottom - y)),
+                lines.size(), 11, modalScroll, value -> modalScroll = value);
+        graphics.enableScissor(body.x(), body.y(), body.right(), body.bottom());
+        int lineY = y - scroll.displacement();
+        for (int i = scroll.first(); i < lines.size() && lineY < body.bottom(); i++, lineY += 11) {
+            Component line = Component.literal(formatted(lines.get(i)));
+            if (i < titleLines) modalTitle(graphics, area, line, lineY, TEXT);
+            else text(graphics, line, body.x() + 1, lineY, body.width() - 2, TEXT, false);
+        }
+        graphics.disableScissor();
+        scroll.render(graphics, mouseX, mouseY);
     }
 
     private EditBox activeModalField() {
@@ -2909,7 +3303,7 @@ public final class ExchangeScreen extends Screen {
             String trigger = modalSecond.getValue();
             if (!positive(value)) { modalError = label("invalid_quantity"); return; }
             if (!positive(trigger)) { modalError = label("invalid_trigger"); return; }
-            command = (futures() ? "futures limit " : "order ") + "edit " + editingOrder.id() + " " + value + " " + trigger;
+            command = (editingFuturesOrder ? "futures limit " : "order ") + "edit " + editingOrder.id() + " " + value + " " + trigger;
         } else command = dialog.inputAction().apply(value);
         if (command == null) { modalError = label("invalid_amount"); return; }
         dismiss();
@@ -2929,11 +3323,16 @@ public final class ExchangeScreen extends Screen {
         modalInput = modalSecond = null;
         modalCoin = null;
         assetDetails = false;
+        detailHolding = null;
+        detailPosition = null;
         cashForm = CashForm.NONE;
     }
 
     @Override public boolean mouseClicked(double x, double y, int button) {
         if (!transition.interactive()) return true;
+        var axis = button == 0 && trading() && chart.hasData() && chartPlot.height() >= 20
+                && dialog == null && !welcome && !shownDrawer().contains(x, y) ? ExchangeChart.axisAt(chartPlot, x, y) : null;
+        if (axis == null) lastAxisClick = null;
         if (welcome || dialog != null) {
             var box = modalBox();
             var choices = dialogChoices();
@@ -3041,6 +3440,13 @@ public final class ExchangeScreen extends Screen {
             }
             return true;
         }
+        if (axis != null) {
+            clearBackgroundFocus();
+            axisDrag = axis;
+            axisStart = axis == ExchangeChart.ScaleAxis.PRICE ? y : x;
+            axisMoved = false;
+            return true;
+        }
         if (trading() && chartPlot.contains(x, y)) {
             chartDrag = true;
             chartMoved = false;
@@ -3062,38 +3468,40 @@ public final class ExchangeScreen extends Screen {
             if (lower == Lower.ORDERS && orderBody != null && orderBody.contains(x, y)) {
                 for (var target : orderTargets) {
                     if (!target.row().contains(x, y)) continue;
-                    if (target.cancel().contains(x, y)) requestCancel(target.order());
-                    else manageOrder(target.order());
+                    if (target.cancel().contains(x, y)) requestCancel(target.order(), futures());
+                    else manageOrder(target.order(), futures());
                     return true;
                 }
             }
-        } else if (tab == Tab.PORTFOLIO && !portfolioStats && account != null
-                && visibleLists.contains(bar(ListPane.ASSETS)) && portfolioBody().contains(x, y)) {
-            var holdings = portfolioHoldings();
-            int rowIndex = bar(ListPane.ASSETS).indexAt(y);
-            if (rowIndex < holdings.size()) {
-                var item = holdings.get(rowIndex);
-                prefs.asset = item.asset();
-                selectedPosition = null;
-                manageAsset(item);
-            } else {
-                int index = rowIndex - holdings.size();
-                if (index < account.positions().size()) {
-                    var row = account.positions().get(index);
-                    selectedPosition = row.id();
-                    managePosition(row);
-                }
+        } else if (tab == Tab.PORTFOLIO && !portfolioStats && portfolioBody().contains(x, y)) {
+            if (compactPortfolioLists() && y < portfolioBody().y() + 15) {
+                expandedPortfolioLists = !expandedPortfolioLists;
+                playSound();
+                refreshWidgets();
+                return true;
+            }
+            for (var target : portfolioTargets) {
+                if (!target.area().contains(x, y)) continue;
+                playSound();
+                target.action().run();
+                break;
             }
             return true;
         }
         return false;
     }
 
-    @Override public boolean mouseScrolled(double x, double y, double delta) {
-        if (!transition.interactive()) return true;
+    @Override public boolean mouseScrolled(double x, double y, double horizontalDelta, double delta) {
+        if (!transition.interactive() || axisDrag != null) return true;
         if (welcome || dialog != null) {
             if (currencyPicker) bar(ListPane.CURRENCIES).wheel(x, y, delta);
             else if (visibleLists.contains(bar(ListPane.MODAL))) bar(ListPane.MODAL).wheel(x, y, delta);
+            return true;
+        }
+        if (tab == Tab.PORTFOLIO && !portfolioStats && !expandedPortfolioLists
+                && compactPortfolioLists() && portfolioBody().contains(x, y)) {
+            expandedPortfolioLists = true;
+            refreshWidgets();
             return true;
         }
         for (int i = visibleLists.size() - 1; i >= 0; i--) {
@@ -3101,6 +3509,7 @@ public final class ExchangeScreen extends Screen {
         }
         if (trading() && shownDrawer().contains(x, y)) return true;
         if (trading() && chartPlot.contains(x, y)) {
+            if (prefs.tradeMarkers && hasShiftDown() && chart.scrollMarker(x, y, delta)) return true;
             chart.zoom(delta);
             return true;
         }
@@ -3116,7 +3525,7 @@ public final class ExchangeScreen extends Screen {
             bodyScroll = Math.max(0, Math.min(Math.max(0, max - 1), bodyScroll + (delta < 0 ? 1 : -1)));
             return true;
         }
-        return super.mouseScrolled(x, y, delta);
+        return super.mouseScrolled(x, y, horizontalDelta, delta);
     }
 
     @Override public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
@@ -3131,9 +3540,19 @@ public final class ExchangeScreen extends Screen {
             return true;
         }
         if (button == 0) for (ListScroll bar : visibleLists) if (bar.drag(y)) return true;
+        if (axisDrag != null && button == 0) {
+            double current = axisDrag == ExchangeChart.ScaleAxis.PRICE ? y : x;
+            double change = axisMoved ? (axisDrag == ExchangeChart.ScaleAxis.PRICE ? dy : dx) : current - axisStart;
+            if (axisMoved || Math.abs(change) >= 2) {
+                axisMoved = true;
+                if (axisDrag == ExchangeChart.ScaleAxis.PRICE) chart.scalePrice(change);
+                else chart.scaleTime(change);
+            }
+            return true;
+        }
         if (chartDrag && button == 0) {
             chartMoved |= dx != 0 || dy != 0;
-            chart.pan(dx, Math.max(1, chartPlot.width() - 63));
+            chart.pan(dx, ExchangeChart.plotArea(chartPlot).width());
             return true;
         }
         return super.mouseDragged(x, y, button, dx, dy);
@@ -3143,6 +3562,10 @@ public final class ExchangeScreen extends Screen {
         if (!transition.interactive()) return true;
         if (button == 0) scrollBars.values().forEach(ListScroll::release);
         if (modalSlider != null && modalSlider.isFocused()) modalSlider.setFocused(false);
+        if (button == 0 && axisDrag != null) {
+            finishAxisDrag(x, y);
+            return true;
+        }
         if (button == 0 && chartDrag) {
             chartDrag = false;
             chart.finishPan();
@@ -3150,6 +3573,26 @@ public final class ExchangeScreen extends Screen {
             return true;
         }
         return super.mouseReleased(x, y, button);
+    }
+
+    private void finishAxisDrag(double x, double y) {
+        var axis = axisDrag;
+        axisDrag = null;
+        if (axisMoved || ExchangeChart.axisAt(chartPlot, x, y) != axis || shownDrawer().contains(x, y)) {
+            lastAxisClick = null;
+            return;
+        }
+        long now = System.nanoTime();
+        if (lastAxisClick != null && lastAxisClick.axis() == axis && now - lastAxisClick.time() < 350_000_000L
+                && Math.abs(lastAxisClick.x() - x) <= 5 && Math.abs(lastAxisClick.y() - y) <= 5) {
+            lastAxisClick = null;
+            if (axis == ExchangeChart.ScaleAxis.TIME) chart.resetTimeScale();
+            else {
+                chart.resetPriceScale();
+                prefs.autoScale = true;
+                preferencesChanged();
+            }
+        } else lastAxisClick = new AxisClick(axis, now, x, y);
     }
 
     @Override public boolean charTyped(char character, int modifiers) {
@@ -3272,9 +3715,6 @@ public final class ExchangeScreen extends Screen {
                     if (!getMessage().getString().isEmpty()) centerScaled(graphics, getMessage().getString(),
                             box.x() + box.width() / 2, box.y() + (box.height() - 9) / 2,
                             box.width() - 8, 1F, TEXT, selected);
-                } else if (!prefs.modernStyle) {
-                    super.renderWidget(graphics, x, y, partial);
-                    if (active && selection.getAsBoolean()) graphics.hLine(area.x() + 4, area.right() - 5, area.bottom() - 3, accent);
                 } else {
                     paintButton(graphics, area, getMessage(), active && selection.getAsBoolean(), active ? accent : MUTED,
                             hover, held, active, area.equals(tradeSubmitArea));
@@ -3302,10 +3742,6 @@ public final class ExchangeScreen extends Screen {
             @Override protected void updateMessage() { setMessage(Component.literal(valueText.get())); }
             @Override protected void applyValue() { update.accept(this.value); preferencesChanged(); }
             @Override public void renderWidget(GuiGraphics graphics, int x, int y, float partial) {
-                if (!prefs.modernStyle) {
-                    super.renderWidget(graphics, x, y, partial);
-                    return;
-                }
                 int trackY = area.bottom() - 5;
                 int thumb = area.x() + 5 + (int) ((area.width() - 10) * this.value);
                 rounded(graphics, new Area(area.x() + 3, trackY, area.width() - 6, 4), 2, LINE);

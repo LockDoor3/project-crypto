@@ -2,7 +2,7 @@
 
 ## Supported version
 
-Security reports are reviewed against **1.0.0** and the current source. Include the exact mod build, Minecraft, Forge and ProjectE versions in your report.
+Security reports are reviewed against **1.0.1** and the current source. Include the exact mod build, Minecraft, NeoForge and ProjectE versions in your report.
 
 ## Private reporting
 

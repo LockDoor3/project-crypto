@@ -8,12 +8,12 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.ScreenEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 
-@Mod.EventBusSubscriber(modid = ProjectECrypto.MOD_ID, value = Dist.CLIENT)
+@EventBusSubscriber(modid = ProjectECrypto.MOD_ID, value = Dist.CLIENT)
 public final class ExchangeEntry {
     private ExchangeEntry() {}
 
@@ -28,7 +28,7 @@ public final class ExchangeEntry {
         int buttonWidth = Math.min(screen.getXSize(), Math.round(Math.max(42, client.font.width(name) + 12) * 1.5F));
         int buttonHeight = Math.min(18, screen.height - bottom);
         if (buttonHeight <= 0) return;
-        var button = new Button(left, bottom, buttonWidth, buttonHeight, name,
+        var button = new Button(left, bottom + 2, buttonWidth, buttonHeight, name,
                 ignored -> client.setScreen(new ExchangeScreen(screen)), narration -> narration.get()) {
             @Override public void renderString(GuiGraphics graphics, Font font, int color) {
                 graphics.flush();

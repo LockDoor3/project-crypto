@@ -2,16 +2,17 @@ package com.sss.projectecrypto;
 
 import com.sss.projectecrypto.network.ExchangeWire;
 
-import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.ModLoadingContext;
-import net.minecraftforge.fml.config.ModConfig;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.config.ModConfig;
 
 @Mod(ProjectECrypto.MOD_ID)
 public final class ProjectECrypto {
     public static final String MOD_ID = "projecte_crypto";
 
-    public ProjectECrypto() {
-        ExchangeWire.register();
-        ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, ExchangeConfig.SPEC);
+    public ProjectECrypto(IEventBus modBus, ModContainer container) {
+        modBus.addListener(ExchangeWire::register);
+        container.registerConfig(ModConfig.Type.SERVER, ExchangeConfig.SPEC);
     }
 }

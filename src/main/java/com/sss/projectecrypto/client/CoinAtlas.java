@@ -6,16 +6,16 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.resources.TextureAtlasHolder;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.RegisterClientReloadListenersEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
-@Mod.EventBusSubscriber(modid = ProjectECrypto.MOD_ID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
+@EventBusSubscriber(modid = ProjectECrypto.MOD_ID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public final class CoinAtlas extends TextureAtlasHolder {
     private static final ResourceLocation TEXTURE = id("textures/atlas/coins.png");
     private static final ResourceLocation DEFINITION = id("coins");
@@ -55,6 +55,6 @@ public final class CoinAtlas extends TextureAtlasHolder {
     }
 
     private static ResourceLocation id(String path) {
-        return new ResourceLocation(ProjectECrypto.MOD_ID, path);
+        return ResourceLocation.fromNamespaceAndPath(ProjectECrypto.MOD_ID, path);
     }
 }

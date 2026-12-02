@@ -22,6 +22,54 @@ final class ExchangeTheme {
     static final int RED = 0xffff617d;
     static final int ORANGE = 0xffffad64;
 
+    enum Palette {
+        PURPLE(WINDOW, PANEL, 0xff20243b, VIOLET, LINE),
+        GRAPHITE(0xff303136, 0xff242529, 0xff3c3e44, 0xffa5a9b5, 0xff555860),
+        ONYX(0xff080808, 0xff000000, 0xff191919, 0xff929292, 0xff333333),
+        MIDNIGHT_BLUE(0xff101d30, 0xff0a1424, 0xff20334d, 0xff579bff, 0xff344f73),
+        EMERALD(0xff10231f, 0xff0a1916, 0xff203a33, 0xff39cba0, 0xff30594c),
+        CRIMSON(0xff25151d, 0xff190d13, 0xff3c2330, 0xffe45d80, 0xff62374a);
+
+        final int background, panel, button, accent, frame;
+        Palette(int background, int panel, int button, int accent, int frame) {
+            this.background = background;
+            this.panel = panel;
+            this.button = button;
+            this.accent = accent;
+            this.frame = frame;
+        }
+    }
+
+    // Only the exchange render pass selects a palette. Vanilla and independent screens use Purple.
+    private static Palette current = Palette.PURPLE;
+
+    static Palette select(Palette palette) {
+        Palette previous = current;
+        current = palette;
+        return previous;
+    }
+
+    static int themed(int color) {
+        if (current == Palette.PURPLE) return color;
+        int rgb = switch (color | 0xff000000) {
+            case WINDOW -> current.background;
+            case PANEL -> current.panel;
+            case CHART, 0xff050917, 0xff050816 -> blend(current.panel, 0xff000000, .25);
+            case VIOLET -> current.accent;
+            case LINE, 0xff494060, 0xff50436a -> current.frame;
+            case 0xff1b233b, 0xff232944 -> blend(current.panel, current.frame, .48);
+            case 0xff657595 -> blend(current.frame, TEXT, .32);
+            case 0xff20243b, 0xff26223a, 0xff20223b, 0xff20253e, 0xff1b2339,
+                 0xff1d233b, 0xff1b223a, 0xff242840 -> current.button;
+            case 0xff37304f, 0xff36305d, 0xff2c2850, 0xff2d2950, 0xff283052,
+                 0xff38315a, 0xff282d4d, 0xff483474 -> blend(current.button, current.accent, .23);
+            case 0xff181c2a, 0xff171b31, 0xff131c34, 0xff171d33, 0xff181f33 ->
+                    blend(current.panel, current.button, .36);
+            default -> color;
+        };
+        return (rgb & 0x00ffffff) | (color & 0xff000000);
+    }
+
     private static final double[][] CUTS = new double[9][];
 
     static {
@@ -53,6 +101,7 @@ final class ExchangeTheme {
     }
 
     private static void pixelShape(GuiGraphics graphics, Area box, int color) {
+        color = themed(color);
         if (box.width() <= 0 || box.height() <= 0) return;
         if (box.width() < 7 || box.height() < 5) {
             graphics.fill(box.x(), box.y(), box.right(), box.bottom(), color);
@@ -72,6 +121,7 @@ final class ExchangeTheme {
     }
 
     static void rounded(GuiGraphics graphics, Area box, int radius, int color) {
+        color = themed(color);
         if (box.width() <= 0 || box.height() <= 0) return;
         int r = Math.min(radius, Math.min(box.width(), box.height()) / 2);
         if (r == 0) {
@@ -98,10 +148,14 @@ final class ExchangeTheme {
     }
 
     static int tint(int color, int alpha) {
-        return color & 0xFFFFFF | alpha << 24;
+        return themed(color) & 0xFFFFFF | alpha << 24;
     }
 
     static int mix(int from, int to, double weight) {
+        return blend(themed(from), themed(to), weight);
+    }
+
+    private static int blend(int from, int to, double weight) {
         int red = (int) ((from >> 16 & 255) * (1 - weight) + (to >> 16 & 255) * weight);
         int green = (int) ((from >> 8 & 255) * (1 - weight) + (to >> 8 & 255) * weight);
         int blue = (int) ((from & 255) * (1 - weight) + (to & 255) * weight);

@@ -18,6 +18,11 @@ import static com.sss.projectecrypto.client.ExchangeTheme.*;
 final class ExchangeChart {
     static final List<String> INTERVALS = List.of("1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M");
     private static final int MAX_CANDLES = 1800;
+    private static final int DEFAULT_VISIBLE = 86, MIN_VISIBLE = 18, MAX_VISIBLE = 220;
+    private static final int PRICE_AXIS_WIDTH = 63, TIME_AXIS_HEIGHT = 16;
+
+    enum ScaleAxis { PRICE, TIME }
+    private record PriceRange(double center, double span) {}
     private static final Comparator<Candle> BY_OPEN_TIME = Comparator.comparingLong(Candle::opened);
 
     interface ChartText {
@@ -27,21 +32,42 @@ final class ExchangeChart {
     }
 
     record TradingLine(Component title, BigDecimal price, int color, Runnable edit) {}
+    private record PriceTick(int y, BigDecimal value) {}
     private record Segment(int x, int open, int high, int low, int close, int volume, int color) {}
-    private record Geometry(Area plot, int start, int end, List<Segment> segments, double minimum, double maximum) {
+    private record Geometry(Area plot, int start, int end, int slots, List<Segment> segments, double minimum, double maximum) {
+        List<PriceTick> priceTicks() {
+            int target = Math.max(2, plot.height() / 28);
+            double raw = (maximum - minimum) / target;
+            int exponent = (int) Math.floor(Math.log10(raw));
+            double factor = raw / Math.pow(10, exponent);
+            int unit = factor <= 1 ? 1 : factor <= 2 ? 2 : factor <= 5 ? 5 : 10;
+            BigDecimal step = BigDecimal.valueOf(unit).scaleByPowerOfTen(exponent);
+            BigDecimal level = BigDecimal.valueOf(minimum).divide(step, 0, java.math.RoundingMode.CEILING).multiply(step);
+            var ticks = new ArrayList<PriceTick>(target + 1);
+            for (int i = 0; i <= target + 1 && level.doubleValue() <= maximum; i++, level = level.add(step)) {
+                int y = y(level.doubleValue());
+                if (y >= plot.y() && y < plot.bottom()) ticks.add(new PriceTick(y, level));
+            }
+            return List.copyOf(ticks);
+        }
+
         int y(double price) {
-            return plot.bottom() - (int) Math.round((price - minimum) / (maximum - minimum) * plot.height());
+            return plot.bottom() - (int) Math.round(Math.max(-1_000_000, Math.min(1_000_000,
+                    (price - minimum) / (maximum - minimum) * plot.height())));
         }
     }
 
     private List<Candle> data = List.of();
     private final ChartTimeAxis candleAxis = new ChartTimeAxis();
     private final ChartTimeAxis portfolioAxis = new ChartTimeAxis();
-    private int visible = 86;
+    private int visible = DEFAULT_VISIBLE;
+    private double timeSlots = DEFAULT_VISIBLE;
+    private PriceRange manualPrice;
     private int offset;
     private double pendingPan;
     private boolean historyEnd;
     private Geometry geometry;
+    private List<PriceTick> priceTicks = List.of();
     private Double fixedLow;
     private Double fixedHigh;
     private boolean fixed;
@@ -53,11 +79,9 @@ final class ExchangeChart {
     }
 
     void reset() {
-        visible = 86;
         offset = 0;
-        pendingPan = 0;
-        fixedLow = fixedHigh = null;
-        geometry = null;
+        resetTimeScale();
+        resetPriceScale();
     }
 
     long oldest() { return data.isEmpty() ? 0 : data.get(0).opened(); }
@@ -84,9 +108,63 @@ final class ExchangeChart {
         geometry = null;
     }
 
+    static Area plotArea(Area region) {
+        return new Area(region.x(), region.y(), Math.max(1, region.width() - PRICE_AXIS_WIDTH),
+                Math.max(1, region.height() - TIME_AXIS_HEIGHT));
+    }
+
+    static ScaleAxis axisAt(Area region, double x, double y) {
+        if (!region.contains(x, y)) return null;
+        Area plot = plotArea(region);
+        if (x >= plot.right() && y < plot.bottom()) return ScaleAxis.PRICE;
+        if (y >= plot.bottom() && x < plot.right()) return ScaleAxis.TIME;
+        return null;
+    }
+
+    void resetTimeScale() {
+        setTimeSlots(DEFAULT_VISIBLE);
+        pendingPan = 0;
+        geometry = null;
+    }
+
+    boolean hasManualPriceScale() { return manualPrice != null; }
+
+    void resetPriceScale() {
+        manualPrice = null;
+        fixedLow = fixedHigh = null;
+        geometry = null;
+    }
+
+    void scalePrice(double dy) {
+        if (data.isEmpty() || dy == 0) return;
+        if (manualPrice == null) {
+            if (geometry == null) return;
+            manualPrice = new PriceRange((geometry.maximum() + geometry.minimum()) / 2,
+                    geometry.maximum() - geometry.minimum());
+        }
+        double center = manualPrice.center();
+        double minimum = Math.max(1e-22, center * 1e-7);
+        double maximum = Math.max(minimum * 10, center * 4);
+        double span = Math.max(minimum, Math.min(maximum, manualPrice.span() * Math.exp(-dy / 110)));
+        manualPrice = new PriceRange(center, span);
+        geometry = null;
+    }
+
+    void scaleTime(double dx) {
+        setTimeSlots(timeSlots * Math.exp(-dx / 140));
+    }
+
     void zoom(double delta) {
-        visible = Math.min(220, Math.max(18, visible + (delta > 0 ? -8 : 8)));
+        setTimeSlots(visible + (delta > 0 ? -8 : 8));
+    }
+
+    private void setTimeSlots(double slots) {
+        timeSlots = Math.max(MIN_VISIBLE, Math.min(MAX_VISIBLE, slots));
+        int next = (int) Math.round(timeSlots);
+        if (next == visible) return;
+        visible = next;
         offset = Math.min(offset, Math.max(0, data.size() - visible));
+        pendingPan = 0;
         geometry = null;
     }
 
@@ -122,41 +200,46 @@ final class ExchangeChart {
         return false;
     }
 
-    void render(GuiGraphics graphics, ChartText text, Area region, int mx, int my, String interval, boolean bars, boolean lineMode,
-                boolean auto, BigDecimal price, List<TradingLine> levels, List<TradeMarker> markers) {
-        Area plot = new Area(region.x(), region.y(), Math.max(1, region.width() - 63), Math.max(1, region.height() - 16));
-        if (data.isEmpty()) return;
+    Component render(GuiGraphics graphics, ChartText text, Area region, int mx, int my, ExchangePreferences prefs,
+                     BigDecimal price, List<TradingLine> levels, List<TradeMarker> markers) {
+        Area plot = plotArea(region);
+        if (data.isEmpty()) return null;
+        String interval = prefs.interval;
+        boolean auto = prefs.autoScale;
+        if (!prefs.currentPriceLine) price = null;
         if (fixed == auto) {
             fixed = !auto;
             fixedLow = fixedHigh = null;
             geometry = null;
         }
-        if (geometry == null || !geometry.plot().equals(plot)) geometry = calculate(plot);
-        Geometry graph = geometry;
-        graphics.enableScissor(plot.x(), plot.y(), plot.right(), plot.bottom());
-        int grid = 0xff1b233b;
-        for (int row = 0; row <= 5; row++) {
-            int y = plot.y() + row * plot.height() / 5;
-            graphics.hLine(plot.x(), plot.right(), y, grid);
+        if (geometry == null || !geometry.plot().equals(plot)) {
+            geometry = calculate(plot);
+            priceTicks = geometry.priceTicks();
         }
-        for (int column = 1; column <= 6; column++) {
-            int x = plot.x() + column * plot.width() / 7;
-            graphics.vLine(x, plot.y(), plot.bottom(), grid);
+        Geometry graph = geometry;
+        double remainder = offset == 0 && pendingPan < 0 ? 0 : pendingPan;
+        int shift = (int) Math.round(remainder * plot.width() / graph.slots());
+        var ticks = candleAxis.ticks(graph, ChartTimeAxis.Detail.candle(interval), plot, shift,
+                graph.end() - graph.start(), graph.start() > 0 ? data.get(graph.start() - 1).opened() : null,
+                index -> data.get(graph.start() + index).opened(), index -> graph.segments().get(index).x(), text, interval);
+        graphics.enableScissor(plot.x(), plot.y(), plot.right(), plot.bottom());
+        int grid = themed(0xff1b233b);
+        if (prefs.chartGrid) {
+            for (var tick : priceTicks) graphics.hLine(plot.x(), plot.right(), tick.y(), grid);
+            for (var tick : ticks) graphics.vLine(tick.anchor(), plot.y(), plot.bottom(), grid);
         }
         Segment previous = null;
-        int slot = Math.max(1, plot.width() / graph.segments().size());
+        int slot = Math.max(1, plot.width() / graph.slots());
         int body = Math.max(1, Math.min(slot - 1, (int) (slot * .7)));
         if (body % 2 == 0) body--;
         int half = body / 2;
-        double remainder = offset == 0 && pendingPan < 0 ? 0 : pendingPan;
-        float shift = (float) (remainder * plot.width() / graph.segments().size());
         graphics.pose().pushPose();
         graphics.pose().translate(shift, 0, 0);
         for (Segment point : graph.segments()) {
-            if (bars && point.volume() > 0) {
+            if (prefs.volumeBars && point.volume() > 0) {
                 graphics.fill(point.x() - half, plot.bottom() - point.volume(), point.x() - half + body, plot.bottom(), tint(point.color(), 100));
             }
-            if (lineMode) {
+            if (prefs.line) {
                 if (previous != null) diagonal(graphics, previous.x(), previous.close(), point.x(), point.close());
             } else {
                 graphics.fill(point.x(), point.high(), point.x() + 1, Math.max(point.high() + 1, point.low() + 1), point.color());
@@ -173,51 +256,41 @@ final class ExchangeChart {
                 text.draw(graphics, level.title().getString(), plot.x() + 4, Math.max(plot.y(), y - 9), plot.width() - 8, level.color());
             }
         }
-        for (TradeMarker marker : markers) {
-            int index = candleAt(graph, marker.time());
-            if (index < 0) continue;
-            var segment = graph.segments().get(index - graph.start());
-            int x = segment.x() + Math.round(shift), y = graph.y(marker.price().doubleValue());
-            int color = marker.buy() ? GREEN : RED;
-            graphics.fill(x - 2, y - 2, x + 3, y + 3, color);
-            graphics.vLine(x, y + (marker.buy() ? 2 : -6), y + (marker.buy() ? 6 : -2), color);
-        }
         if (price != null) {
             int y = graph.y(price.doubleValue());
             if (y >= plot.y() && y < plot.bottom()) graphics.hLine(plot.x(), plot.right(), y, tint(GREEN, 135));
         }
-        boolean cursor = plot.contains(mx, my);
+        Component markerHover = prefs.tradeMarkers
+                ? renderMarkers(graphics, graph, shift, half, prefs.line, interval, markers, mx, my) : null;
+        int candleIndex = Math.max(graph.start(), Math.min(graph.end(),
+                graph.end() + (int) Math.floor((mx - plot.right() - shift) * (double) graph.slots() / plot.width())));
+        boolean candleHover = markerHover == null && plot.contains(mx, my) && candleIndex < graph.end()
+                && mx >= plot.right() - graph.segments().size() * (double) plot.width() / graph.slots() + shift;
+        boolean cursor = prefs.crosshair && candleHover;
         if (cursor) {
-            graphics.hLine(plot.x(), plot.right(), my, 0xff657595);
-            graphics.vLine(mx, plot.y(), plot.bottom(), 0xff657595);
+            graphics.hLine(plot.x(), plot.right(), my, themed(0xff657595));
+            graphics.vLine(mx, plot.y(), plot.bottom(), themed(0xff657595));
         }
         graphics.disableScissor();
         int priceY = price == null ? Integer.MIN_VALUE / 2 : graph.y(price.doubleValue());
         int importantY = priceY >= plot.y() && priceY < plot.bottom()
                 ? Math.min(plot.bottom() - 11, Math.max(plot.y(), priceY - 5)) : Integer.MIN_VALUE / 2;
-        for (int row = 0; row <= 5; row++) {
-            int axisY = plot.y() + row * (plot.height() - 7) / 5;
-            if (Math.abs(axisY - importantY) < 11 || cursor && Math.abs(axisY - my) < 11) continue;
-            double value = graph.maximum() - row * (graph.maximum() - graph.minimum()) / 5;
-            text.draw(graphics, CompactAmounts.dollars(CompactAmounts.format(BigDecimal.valueOf(value), 5)), plot.right() + 5, axisY, 55, MUTED);
+        for (var tick : priceTicks) {
+            int axisY = Math.max(plot.y(), Math.min(plot.bottom() - 9, tick.y() - 4));
+            if (Math.abs(axisY - importantY) < 11 || cursor && Math.abs(tick.y() - my) < 11) continue;
+            text.draw(graphics, axisPrice(text, tick.value(), 55), plot.right() + 5, axisY, 55, MUTED);
         }
         if (price != null) {
             int y = graph.y(price.doubleValue());
             if (y >= plot.y() && y < plot.bottom()) {
                 var tag = new Area(plot.right() + 2, Math.min(plot.bottom() - 11, Math.max(plot.y(), y - 5)), 59, 11);
                 rounded(graphics, tag, 3, GREEN);
-                text.draw(graphics, CompactAmounts.dollars(CompactAmounts.format(price, 5)), tag.x() + 2, tag.y() + 1, 54, 0xff09291b);
+                text.draw(graphics, axisPrice(text, price, 54), tag.x() + 2, tag.y() + 1, 54, 0xff09291b);
             }
         }
-        var ticks = candleAxis.ticks(graph, ChartTimeAxis.Detail.candle(interval), plot, Math.round(shift),
-                graph.end() - graph.start(), graph.start() > 0 ? data.get(graph.start() - 1).opened() : null,
-                index -> data.get(graph.start() + index).opened(), index -> graph.segments().get(index).x(), text);
         int dateLeft = 0, dateWidth = 0;
         String dateLabel = "";
-        int candleIndex = -1;
         if (cursor) {
-            candleIndex = Math.max(graph.start(), Math.min(graph.end() - 1, graph.start()
-                    + (int) ((mx - plot.x() - shift) * (graph.end() - graph.start()) / plot.width())));
             dateLabel = candleAxis.cursor(data.get(candleIndex).opened(),
                     candleIndex > 0 ? data.get(candleIndex - 1).opened() : null, ChartTimeAxis.Detail.candle(interval));
             dateWidth = Math.min(plot.width(), text.width(dateLabel) + 8);
@@ -240,8 +313,10 @@ final class ExchangeChart {
             var priceTag = new Area(plot.right() + 2, priceTagY, Math.min(59, region.right() - plot.right() - 2), 13);
             rounded(graphics, priceTag, 3, 0xff36305d);
             double value = graph.maximum() - (my - plot.y()) * (graph.maximum() - graph.minimum()) / plot.height();
-            text.draw(graphics, CompactAmounts.dollars(CompactAmounts.format(BigDecimal.valueOf(value), 8)), priceTag.x() + 3,
+            text.draw(graphics, axisPrice(text, BigDecimal.valueOf(value).round(new java.math.MathContext(9)), priceTag.width() - 6), priceTag.x() + 3,
                     priceTag.y() + 2, priceTag.width() - 6, TEXT);
+        }
+        if (candleHover) {
             Candle candle = data.get(candleIndex);
             String opened = candleAxis.hover(candle.opened());
             String info = "O " + exact(candle.open()) + "  H " + exact(candle.high())
@@ -249,15 +324,163 @@ final class ExchangeChart {
             boolean showPrices = plot.height() >= 24;
             int boxWidth = Math.max(text.width(opened), showPrices ? text.width(info) : 0) + 10;
             graphics.fill(plot.x() + 1, plot.y() + 1, Math.min(plot.right(), plot.x() + boxWidth),
-                    Math.min(plot.bottom(), plot.y() + (showPrices ? 23 : 13)), 0xee131c34);
+                    Math.min(plot.bottom(), plot.y() + (showPrices ? 23 : 13)), themed(0xee131c34));
             graphics.enableScissor(plot.x(), plot.y(), plot.right(), plot.bottom());
             text.draw(graphics, opened, plot.x() + 5, plot.y() + 3, plot.width() - 10, TEXT);
             if (showPrices) text.draw(graphics, info, plot.x() + 5, plot.y() + 13, plot.width() - 10, TEXT);
             graphics.disableScissor();
         }
+        return markerHover;
     }
 
-    private int candleAt(Geometry graph, long stamp) {
+    private record MarkerKey(int candle, boolean buy) {}
+    private record MarkerHit(Area area, List<TradeMarker> trades) {}
+    private record MarkerLayout(Geometry graph, int shift, int halfBody, boolean lineMode, String interval,
+                                List<TradeMarker> source, List<MarkerHit> hits) {}
+    private static final int MARKER_PAGE_SIZE = 4;
+    private MarkerLayout markerLayout;
+    private MarkerHit hoveredMarker;
+    private int markerPage;
+
+    boolean scrollMarker(double x, double y, double delta) {
+        if (hoveredMarker == null || !hoveredMarker.area().contains(x, y)
+                || hoveredMarker.trades().size() <= MARKER_PAGE_SIZE) return false;
+        int lastPage = (hoveredMarker.trades().size() - 1) / MARKER_PAGE_SIZE;
+        markerPage = Math.max(0, Math.min(lastPage, markerPage + (delta < 0 ? 1 : -1)));
+        return true;
+    }
+
+    private Component renderMarkers(GuiGraphics graphics, Geometry graph, int shift, int halfBody, boolean lineMode,
+                                    String interval, List<TradeMarker> markers, int mx, int my) {
+        if (markerLayout == null || markerLayout.graph() != graph || markerLayout.shift() != shift
+                || markerLayout.halfBody() != halfBody || markerLayout.lineMode() != lineMode
+                || !markerLayout.interval().equals(interval) || !markerLayout.source().equals(markers)) {
+            markerLayout = new MarkerLayout(graph, shift, halfBody, lineMode, interval, markers,
+                    layoutMarkers(graph, shift, halfBody, lineMode, interval, markers));
+        }
+        MarkerHit hit = null;
+        for (var marker : markerLayout.hits()) {
+            drawMarker(graphics, marker.area(), marker.trades().get(0).buy());
+            if (marker.area().contains(mx, my)) hit = marker;
+        }
+        if (hit != hoveredMarker) markerPage = 0;
+        hoveredMarker = hit;
+        if (hit == null) return null;
+
+        var tooltip = Component.empty();
+        int start = markerPage * MARKER_PAGE_SIZE;
+        int end = Math.min(start + MARKER_PAGE_SIZE, hit.trades().size());
+        for (int i = start; i < end; i++) {
+            if (i > start) tooltip.append("\n");
+            var trade = hit.trades().get(i);
+            tooltip.append(ExchangeScreen.label(trade.buy() ? "buy" : "sell").withStyle(style ->
+                    style.withColor((trade.buy() ? GREEN : RED) & 0xffffff)));
+            tooltip.append(" · " + exact(trade.price()) + "\n" + candleAxis.hover(trade.time()));
+        }
+        if (hit.trades().size() > MARKER_PAGE_SIZE) {
+            int pages = (hit.trades().size() + MARKER_PAGE_SIZE - 1) / MARKER_PAGE_SIZE;
+            tooltip.append("\n" + (markerPage + 1) + "/" + pages + "  ·  Shift + ↕");
+        }
+        return tooltip;
+    }
+
+    private List<MarkerHit> layoutMarkers(Geometry graph, int shift, int halfBody, boolean lineMode, String interval,
+                                          List<TradeMarker> markers) {
+        var groups = new java.util.TreeMap<MarkerKey, List<TradeMarker>>(
+                Comparator.comparingInt(MarkerKey::candle).thenComparing(MarkerKey::buy));
+        for (var marker : markers) {
+            int index = candleAt(graph, marker.time(), interval);
+            if (index >= 0) groups.computeIfAbsent(new MarkerKey(index - graph.start(), marker.buy()),
+                    key -> new ArrayList<>()).add(marker);
+        }
+
+        var occupied = new ArrayList<MarkerHit>();
+        var segments = graph.segments();
+        for (var group : groups.entrySet()) {
+            int index = group.getKey().candle();
+            boolean buy = group.getKey().buy();
+            int x = segments.get(index).x() + shift;
+            if (x - 2 < graph.plot().x() || x + 3 > graph.plot().right()) continue;
+            int edge = markerEdge(segments, index, halfBody, lineMode, buy);
+            if (edge < graph.plot().y() || edge >= graph.plot().bottom()) continue;
+
+            Area arrow = new Area(x - 2, buy ? edge + 3 : edge - 8, 5, 6);
+            while (arrow.y() >= graph.plot().y() && arrow.bottom() <= graph.plot().bottom()) {
+                MarkerHit collision = intersectingMarker(occupied, arrow);
+                if (collision == null) {
+                    occupied.add(new MarkerHit(arrow, group.getValue()));
+                    break;
+                }
+                int next = buy ? collision.area().bottom() + 1 : collision.area().y() - arrow.height() - 1;
+                Area moved = new Area(arrow.x(), next, arrow.width(), arrow.height());
+                if (moved.y() < graph.plot().y() || moved.bottom() > graph.plot().bottom()) {
+                    if (collision.trades().get(0).buy() == buy) collision.trades().addAll(group.getValue());
+                    break;
+                }
+                arrow = moved;
+            }
+        }
+        occupied.forEach(hit -> hit.trades().sort(Comparator.comparingLong(TradeMarker::time)));
+        return List.copyOf(occupied);
+    }
+
+    private static MarkerHit intersectingMarker(List<MarkerHit> occupied, Area arrow) {
+        for (var hit : occupied) {
+            Area area = hit.area();
+            if (arrow.x() < area.right() && area.x() < arrow.right()
+                    && arrow.y() < area.bottom() && area.y() < arrow.bottom()) return hit;
+        }
+        return null;
+    }
+
+    private static int markerEdge(List<Segment> segments, int index, int halfBody, boolean lineMode, boolean buy) {
+        int x = segments.get(index).x(), edge = buy ? Integer.MIN_VALUE : Integer.MAX_VALUE;
+        int reach = lineMode ? 2 : 2 + halfBody;
+        int first = index, last = index;
+        while (first > 0 && x - segments.get(first - 1).x() <= reach) first--;
+        while (last + 1 < segments.size() && segments.get(last + 1).x() - x <= reach) last++;
+        for (int i = first; i <= last; i++) {
+            var point = segments.get(i);
+            if (lineMode && i < segments.size() - 1) {
+                var next = segments.get(i + 1);
+                int toward = Math.min(x + reach, next.x());
+                if (toward > point.x() && next.x() != point.x()) {
+                    int y = point.close() + (int) Math.round((double) (next.close() - point.close())
+                            * (toward - point.x()) / (next.x() - point.x()));
+                    edge = buy ? Math.max(edge, y) : Math.min(edge, y);
+                }
+            }
+            if (lineMode && i == first && i > 0) {
+                var prev = segments.get(i - 1);
+                int toward = Math.max(x - reach, prev.x());
+                if (toward < point.x() && point.x() != prev.x()) {
+                    int y = prev.close() + (int) Math.round((double) (point.close() - prev.close())
+                            * (toward - prev.x()) / (point.x() - prev.x()));
+                    edge = buy ? Math.max(edge, y) : Math.min(edge, y);
+                }
+            }
+            int y = lineMode ? point.close() : buy ? point.low() : point.high();
+            edge = buy ? Math.max(edge, y) : Math.min(edge, y);
+        }
+        return edge;
+    }
+
+    private static void drawMarker(GuiGraphics graphics, Area arrow, boolean buy) {
+        int x = arrow.x() + 2, tip = buy ? arrow.y() : arrow.bottom() - 1;
+        int direction = buy ? 1 : -1;
+        int color = buy ? GREEN : RED;
+        graphics.fill(x, arrow.y(), x + 1, arrow.bottom(), color);
+        graphics.hLine(x - 1, x + 1, tip + direction, color);
+        graphics.hLine(x - 2, x + 2, tip + direction * 2, color);
+    }
+
+    private static String axisPrice(ChartText text, BigDecimal value, int width) {
+        String full = CompactAmounts.quote(value);
+        return text.width(full) <= width || value.abs().compareTo(BigDecimal.ONE) < 0
+                ? full : CompactAmounts.dollars(CompactAmounts.format(value, 5));
+    }
+
+    private int candleAt(Geometry graph, long stamp, String interval) {
         if (stamp < data.get(graph.start()).opened()) return -1;
         long end = graph.end() < data.size() ? data.get(graph.end()).opened() : Long.MAX_VALUE;
         if (stamp >= end) return -1;
@@ -267,12 +490,25 @@ final class ExchangeChart {
             if (data.get(middle).opened() <= stamp) left = middle;
             else right = middle - 1;
         }
-        return left;
+        long opened = data.get(left).opened();
+        if (interval.equals("1M")) {
+            long close = java.time.Instant.ofEpochMilli(opened).atOffset(java.time.ZoneOffset.UTC)
+                    .plusMonths(1).toInstant().toEpochMilli();
+            return stamp < close ? left : -1;
+        }
+        long step = Long.parseLong(interval.substring(0, interval.length() - 1)) * switch (interval.charAt(interval.length() - 1)) {
+            case 'm' -> 60_000L;
+            case 'h' -> 3_600_000L;
+            case 'd' -> 86_400_000L;
+            default -> 604_800_000L;
+        };
+        return stamp - opened < step ? left : -1;
     }
 
     private Geometry calculate(Area plot) {
         int end = Math.max(1, data.size() - offset);
-        int start = Math.max(0, end - Math.min(visible, plot.width()));
+        int slots = Math.min(visible, plot.width());
+        int start = Math.max(0, end - slots);
         double minimum = Double.POSITIVE_INFINITY;
         double maximum = Double.NEGATIVE_INFINITY;
         double volume = 0;
@@ -282,8 +518,13 @@ final class ExchangeChart {
             maximum = Math.max(maximum, item.high().doubleValue());
             volume = Math.max(volume, item.volume().doubleValue());
         }
-        double pad = Math.max((maximum - minimum) * .08, Math.max(maximum * .00001, 1e-22));
-        if (fixed && fixedLow != null) {
+        // Leave enough space outside the wicks for the arrows in short auto-scaled plots.
+        double padding = Math.max(.08, 9.0 / Math.max(26, plot.height() - 18));
+        double pad = Math.max((maximum - minimum) * padding, Math.max(maximum * .00001, 1e-22));
+        if (manualPrice != null) {
+            minimum = Math.max(0, manualPrice.center() - manualPrice.span() / 2);
+            maximum = minimum + manualPrice.span();
+        } else if (fixed && fixedLow != null) {
             minimum = fixedLow;
             maximum = fixedHigh;
         } else {
@@ -292,10 +533,10 @@ final class ExchangeChart {
             if (fixed) { fixedLow = minimum; fixedHigh = maximum; }
         }
         var result = new ArrayList<Segment>(end - start);
-        var dimensions = new Geometry(plot, start, end, result, minimum, maximum);
+        var dimensions = new Geometry(plot, start, end, slots, result, minimum, maximum);
         for (int index = start; index < end; index++) {
             Candle item = data.get(index);
-            int x = plot.x() + (int) ((index - start + .5) * plot.width() / (end - start));
+            int x = plot.right() - (int) Math.ceil((end - index - .5) * plot.width() / slots);
             result.add(new Segment(x, dimensions.y(item.open().doubleValue()), dimensions.y(item.high().doubleValue()),
                     dimensions.y(item.low().doubleValue()), dimensions.y(item.close().doubleValue()),
                     volume == 0 ? 0 : (int) (item.volume().doubleValue() * plot.height() * .21 / volume),
@@ -330,9 +571,9 @@ final class ExchangeChart {
         graphics.enableScissor(plot.x(), plot.y(), plot.right(), plot.bottom());
         for (int i = 0; i < 4; i++) {
             int y = plot.y() + i * (plot.height() - 1) / 3;
-            graphics.hLine(plot.x(), plot.right(), y, 0xff232944);
+            graphics.hLine(plot.x(), plot.right(), y, themed(0xff232944));
             int x = plot.x() + i * (plot.width() - 1) / 3;
-            graphics.vLine(x, plot.y(), plot.bottom(), 0xff232944);
+            graphics.vLine(x, plot.y(), plot.bottom(), themed(0xff232944));
         }
         for (int i = 1; i < points.size(); i++) diagonal(graphics, view.x()[i - 1], view.y()[i - 1], view.x()[i], view.y()[i]);
         int nearest = 0;
@@ -365,7 +606,7 @@ final class ExchangeChart {
         stack.pushPose();
         stack.translate(x1, y1, 0);
         stack.mulPose(Axis.ZP.rotation((float) Math.atan2(y2 - y1, x2 - x1)));
-        graphics.fill(0, 0, Math.max(1, (int) Math.round(Math.hypot(x2 - x1, y2 - y1))), 1, VIOLET);
+        graphics.fill(0, 0, Math.max(1, (int) Math.round(Math.hypot(x2 - x1, y2 - y1))), 1, themed(VIOLET));
         stack.popPose();
     }
 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1
+
+- Port to Minecraft 1.21.1, NeoForge and Java 21.
+- Use ProjectE PE1.1.0 and exchange protocol 8.
+
 ## 1.0.0
 
 Initial public release of Project Crypto Exchange for Minecraft 1.20.1 and Forge.

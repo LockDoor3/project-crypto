@@ -9,10 +9,10 @@
 <p align="center">Виртуальная биржа в Minecraft с обменом EMC из ProjectE и публичными рыночными котировками.</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Minecraft-1.20.1-4D7C36?style=flat-square" alt="Minecraft 1.20.1">
-  <img src="https://img.shields.io/badge/Forge-47.x-E09542?style=flat-square" alt="Forge 47.x">
-  <img src="https://img.shields.io/badge/Java-17-C55530?style=flat-square" alt="Java 17">
-  <img src="https://img.shields.io/badge/Version-1.0.0-8652C7?style=flat-square" alt="Version 1.0.0">
+  <img src="https://img.shields.io/badge/Minecraft-1.21.1-4D7C36?style=flat-square" alt="Minecraft 1.21.1">
+  <img src="https://img.shields.io/badge/NeoForge-21.1.x-E09542?style=flat-square" alt="NeoForge 21.1.x">
+  <img src="https://img.shields.io/badge/Java-21-C55530?style=flat-square" alt="Java 21">
+  <img src="https://img.shields.io/badge/Version-1.0.1-8652C7?style=flat-square" alt="Version 1.0.1">
   <img src="https://img.shields.io/badge/License-MIT-238357?style=flat-square" alt="MIT License">
   <img src="https://img.shields.io/badge/Requires-ProjectE-008C8C?style=flat-square" alt="Requires ProjectE">
 </p>
@@ -39,26 +39,26 @@
 
 | Требование | Версия |
 | --- | --- |
-| Minecraft Java Edition | **1.20.1** |
-| Forge | **От 47.0.47 в ветке 47.x**. В сборке проекта используется **47.4.28**. |
-| Java | **17** |
-| ProjectE | Версия **от 1.0.1, ниже 2** для Minecraft 1.20.1 и Forge. В разработке используется **PE1.0.1**. |
-| Project Crypto Exchange | **1.0.0** · `projecte_crypto-1.0.0.jar` |
+| Minecraft Java Edition | **1.21.1** |
+| NeoForge | **21.1.119 или новее в серии 21.1.x**. Версия для разработки — **21.1.148**. |
+| Java | **21** |
+| ProjectE | **PE1.1.0** для Minecraft 1.21.1 и NeoForge. |
+| Project Crypto Exchange | **1.0.1** · `projecte_crypto-1.0.1.jar` |
 
-Скачай зависимости со страниц [Forge для Minecraft 1.20.1][forge] и [ProjectE на CurseForge][projecte]. Выбирай файлы для **Minecraft 1.20.1**. ProjectE устанавливается отдельно.
+Скачай зависимости со страниц [NeoForge для Minecraft 1.21.1][neoforge] и [ProjectE на CurseForge][projecte]. Выбирай файлы для **Minecraft 1.21.1**. ProjectE устанавливается отдельно.
 
 ### Клиент и одиночный мир
 
-1. Выбери профиль Minecraft 1.20.1 с Forge.
-2. Помести JAR ProjectE и `projecte_crypto-1.0.0.jar` в папку `mods/` профиля.
+1. Выбери профиль Minecraft 1.21.1 с NeoForge.
+2. Помести JAR ProjectE и `projecte_crypto-1.0.1.jar` в папку `mods/` профиля.
 3. Запусти профиль и открой мир. Встроенный сервер ведёт балансы мира и получает рыночные данные.
 4. Открой **Transmutation Table** или **Transmutation Tablet**. Нажми **«Биржа»** под нижним левым краем окна ProjectE.
 
 ### Выделенный сервер
 
-1. Подготовь сервер Minecraft 1.20.1 с Forge и Java 17.
+1. Подготовь сервер Minecraft 1.21.1 с NeoForge и Java 21.
 2. Положи оба мода в серверную папку `mods/`.
-3. Установи ту же сборку биржи и совместимый ProjectE на каждый клиент. В релизе используется протокол биржи **7**.
+3. Установи ту же сборку биржи и совместимый ProjectE на каждый клиент. В релизе используется протокол биржи **8**.
 4. Запусти сервер и подключись. Серверу нужен исходящий HTTPS к Binance для живых котировок и к CoinGecko для обновления предложения. Клиент отображает интерфейс и локальные иконки.
 
 ## Быстрый старт
@@ -158,7 +158,7 @@ Binance даёт данные спота и USD-M фьючерсов, включ
 | --- | --- |
 | [Справочник команд](docs/COMMANDS_RU.md) | Все команды, синтаксис, аргументы, примеры и права |
 | [Архитектура и настройки](docs/ARCHITECTURE.md) | Рыночные сервисы, сеть, журнал, восстановление и сборка |
-| [Заметки к релизу](docs/releases/1.0.0.md) | Релиз 1.0.0 на английском и русском |
+| [Заметки к релизу](docs/releases/1.0.0.md) | Архив релиза 1.0.0 для Forge |
 | [История версий](CHANGELOG.md) | Изменения релизов |
 | [Участие в разработке](CONTRIBUTING.md) | Окружение разработки и доступные проверки |
 | [Безопасность](SECURITY.md) | Приватные сообщения об уязвимостях и работа с данными |
@@ -167,5 +167,5 @@ Binance даёт данные спота и USD-M фьючерсов, включ
 
 Код и документация проекта распространяются по [MIT License](LICENSE), © 2026 SSS_Loc. Сторонние изображения сохраняют свои условия распространения. Подробности указаны в [описании источников изображений](src/main/resources/META-INF/third-party/coin-artwork.md). Project Crypto Exchange — независимый неофициальный аддон для ProjectE. Проект ведёт SSS_Loc независимо от разработчиков ProjectE.
 
-[forge]: https://files.minecraftforge.net/net/minecraftforge/forge/index_1.20.1.html
-[projecte]: https://www.curseforge.com/minecraft/mc-mods/projecte
+[neoforge]: https://neoforged.net/
+[projecte]: https://www.curseforge.com/minecraft/mc-mods/projecte/files/6611984

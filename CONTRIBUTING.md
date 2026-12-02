@@ -4,7 +4,7 @@ Start with the [README](README.md), [command reference](docs/COMMANDS.md), and [
 
 ## Development setup
 
-Use JDK 17 and the checked-in Gradle 8.8 wrapper. The build targets Minecraft 1.20.1 and Forge 47.4.28. ForgeGradle remaps the ProjectE dependency for development. A clean checkout resolves ProjectE PE1.0.1 through CurseMaven. Developers who already have the same artifact may place it under `.gradle/ProjectE-1.20.1-PE1.0.1.jar`. The `-PprojecteRemote` property selects the configured remote dependency explicitly.
+Use JDK 21 and the checked-in Gradle 8.8 wrapper. ModDevGradle targets Minecraft 1.21.1 and NeoForge 21.1.148. Gradle resolves ProjectE PE1.1.0 through CurseMaven.
 
 | Goal | Gradle task |
 | --- | --- |

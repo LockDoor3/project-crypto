@@ -8,16 +8,16 @@ import net.minecraft.client.gui.components.toasts.Toast;
 import net.minecraft.client.gui.components.toasts.ToastComponent;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 
 import java.util.ArrayDeque;
 
 import static com.sss.projectecrypto.client.ExchangeTheme.*;
 
-@Mod.EventBusSubscriber(modid = ProjectECrypto.MOD_ID, value = Dist.CLIENT)
+@EventBusSubscriber(modid = ProjectECrypto.MOD_ID, value = Dist.CLIENT)
 public final class ExchangeAlerts {
     private static final ArrayDeque<ExchangeWire.Activity> QUEUE = new ArrayDeque<>();
     private static long next;
@@ -25,15 +25,14 @@ public final class ExchangeAlerts {
     private ExchangeAlerts() {}
 
     public static void enqueue(ExchangeWire.Activity message) {
-        if (QUEUE.stream().anyMatch(item -> item.asset() == message.asset() && item.type().equals(message.type())
+        if (QUEUE.stream().anyMatch(item -> item.asset() == message.asset() && item.kind().equals(message.kind())
                 && item.text().equals(message.text()))) return;
         if (QUEUE.size() >= 8) QUEUE.removeFirst();
         QUEUE.addLast(message);
     }
 
     @SubscribeEvent
-    public static void tick(TickEvent.ClientTickEvent event) {
-        if (event.phase != TickEvent.Phase.END) return;
+    public static void tick(ClientTickEvent.Post event) {
         Minecraft client = Minecraft.getInstance();
         if (client.player == null) { QUEUE.clear(); next = 0; return; }
         if (QUEUE.isEmpty() || System.nanoTime() < next) return;
@@ -52,7 +51,7 @@ public final class ExchangeAlerts {
             surface(graphics, new Area(1, 1, width() - 2, height() - 3), PANEL);
             CoinAtlas.draw(graphics, activity.asset() == null ? "USDT" : activity.asset().name(), 8, 8, 15);
             var font = component.getMinecraft().font;
-            graphics.drawString(font, ExchangeScreen.label("notify_" + activity.type()), 29, 6, VIOLET, false);
+            graphics.drawString(font, ExchangeScreen.label("notify_" + activity.kind()), 29, 6, VIOLET, false);
             graphics.drawString(font, font.plainSubstrByWidth(activity.text().getString(), width() - 35),
                     29, 17, TEXT, false);
             return elapsed >= duration ? Visibility.HIDE : Visibility.SHOW;

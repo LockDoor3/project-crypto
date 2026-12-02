@@ -4,6 +4,8 @@ import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
 import moze_intel.projecte.api.capabilities.PECapabilities;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.storage.LevelResource;
@@ -18,14 +20,14 @@ import java.util.UUID;
 
 final class EmcCheckpoint {
     private static final String MARKER = "projecte_crypto_emc_transaction";
-    // ProjectE 1.0.1 serializes EMC as an NBT string and synchronizes it as a BigInteger.
+    // ProjectE 1.1.0 stores nonzero EMC as a string in its knowledge attachment.
     private static final int MAX_EMC_BITS = 4096;
 
     private EmcCheckpoint() {}
 
     static boolean write(ServerPlayer player, UUID transaction, BigInteger delta) throws IOException {
-        IKnowledgeProvider knowledge = player.getCapability(PECapabilities.KNOWLEDGE_CAPABILITY)
-                .orElseThrow(() -> new IllegalStateException("ProjectE knowledge capability unavailable"));
+        IKnowledgeProvider knowledge = Objects.requireNonNull(player.getCapability(PECapabilities.KNOWLEDGE_CAPABILITY),
+                "ProjectE knowledge capability unavailable");
         BigInteger before = knowledge.getEmc();
         BigInteger after = before.add(delta);
         if (before.signum() < 0 || after.signum() < 0
@@ -47,7 +49,7 @@ final class EmcCheckpoint {
             Files.createDirectories(directory);
             // Deterministic per-player path. An interrupted write is overwritten on next use.
             Path temporary = directory.resolve(player.getUUID() + ".projecte-crypto.tmp");
-            NbtIo.writeCompressed(snapshot, temporary.toFile());
+            NbtIo.writeCompressed(snapshot, temporary);
             AtomicPlayerFile.flush(temporary);
             AtomicPlayerFile.publish(temporary, destination);
             saved = true;
@@ -61,7 +63,8 @@ final class EmcCheckpoint {
     }
 
     static void sync(ServerPlayer player) {
-        player.getCapability(PECapabilities.KNOWLEDGE_CAPABILITY).ifPresent(knowledge -> knowledge.syncEmc(player));
+        IKnowledgeProvider knowledge = player.getCapability(PECapabilities.KNOWLEDGE_CAPABILITY);
+        if (knowledge != null) knowledge.syncEmc(player);
     }
 
     /** Resolve the same marker the player's next save will carry, including the integrated host. */
@@ -110,7 +113,7 @@ final class EmcCheckpoint {
 
     private static CompoundTag read(Path file) throws IOException {
         try (var input = Files.newInputStream(file)) {
-            return NbtIo.readCompressed(input);
+            return NbtIo.readCompressed(input, NbtAccounter.unlimitedHeap());
         } catch (NoSuchFileException missing) {
             return null;
         }
@@ -121,11 +124,14 @@ final class EmcCheckpoint {
     }
 
     static UUID diskMarker(CompoundTag player) {
-        return marker(player.getCompound("ForgeData").getCompound(Player.PERSISTED_NBT_TAG));
+        return marker(player.getCompound("NeoForgeData").getCompound(Player.PERSISTED_NBT_TAG));
     }
 
     static String diskEmc(CompoundTag player) {
-        return player.getCompound("ForgeCaps").getCompound("projecte:knowledge").getString("transmutationEmc");
+        CompoundTag attachments = player.getCompound("neoforge:attachments");
+        if (!attachments.contains("projecte:knowledge", Tag.TAG_COMPOUND)) return "";
+        CompoundTag knowledge = attachments.getCompound("projecte:knowledge");
+        return knowledge.contains("emc") ? knowledge.getString("emc") : "0";
     }
 
     private static UUID marker(CompoundTag tag) {

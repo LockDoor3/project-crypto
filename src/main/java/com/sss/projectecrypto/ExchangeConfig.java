@@ -2,24 +2,24 @@ package com.sss.projectecrypto;
 
 import com.sss.projectecrypto.economy.ExchangeRates;
 import com.sss.projectecrypto.market.MarketData;
-import net.minecraftforge.common.ForgeConfigSpec;
+import net.neoforged.neoforge.common.ModConfigSpec;
 
 import java.math.BigDecimal;
 import java.util.regex.Pattern;
 
 public final class ExchangeConfig {
     private static final Pattern DECIMAL = Pattern.compile("[0-9]{1,25}(\\.[0-9]{1,8})?");
-    private static final ForgeConfigSpec.ConfigValue<String> EMC_PER_USDT;
-    private static final ForgeConfigSpec.ConfigValue<String> WITHDRAWAL_FEE;
-    private static final ForgeConfigSpec.ConfigValue<String> MINIMUM_AMOUNT;
-    private static final ForgeConfigSpec.IntValue QUOTE_UPDATE_INTERVAL;
-    private static final ForgeConfigSpec.IntValue QUOTE_STALE_TIMEOUT;
-    private static final ForgeConfigSpec.IntValue SUPPLY_UPDATE_INTERVAL;
-    private static final ForgeConfigSpec.IntValue CANDLE_COUNT;
-    public static final ForgeConfigSpec SPEC;
+    private static final ModConfigSpec.ConfigValue<String> EMC_PER_USDT;
+    private static final ModConfigSpec.ConfigValue<String> WITHDRAWAL_FEE;
+    private static final ModConfigSpec.ConfigValue<String> MINIMUM_AMOUNT;
+    private static final ModConfigSpec.IntValue QUOTE_UPDATE_INTERVAL;
+    private static final ModConfigSpec.IntValue QUOTE_STALE_TIMEOUT;
+    private static final ModConfigSpec.IntValue SUPPLY_UPDATE_INTERVAL;
+    private static final ModConfigSpec.IntValue CANDLE_COUNT;
+    public static final ModConfigSpec SPEC;
 
     static {
-        ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
+        ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
         builder.push("economy");
         EMC_PER_USDT = builder.define("emc_per_usdt", "100",
                 value -> isDecimalInRange(value, BigDecimal.ONE, ExchangeRates.MAX_USDT));
