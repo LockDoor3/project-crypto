@@ -12,9 +12,13 @@
   <img src="https://img.shields.io/badge/Minecraft-1.20.1-4D7C36?style=flat-square" alt="Minecraft 1.20.1">
   <img src="https://img.shields.io/badge/Forge-47.x-E09542?style=flat-square" alt="Forge 47.x">
   <img src="https://img.shields.io/badge/Java-17-C55530?style=flat-square" alt="Java 17">
-  <img src="https://img.shields.io/badge/Version-1.0.0-8652C7?style=flat-square" alt="Version 1.0.0">
+  <img src="https://img.shields.io/badge/Version-1.0.1-8652C7?style=flat-square" alt="Version 1.0.1">
   <img src="https://img.shields.io/badge/License-MIT-238357?style=flat-square" alt="MIT License">
   <img src="https://img.shields.io/badge/Requires-ProjectE-008C8C?style=flat-square" alt="Requires ProjectE">
+</p>
+
+<p align="center">
+  <strong><a href="https://www.curseforge.com/minecraft/mc-mods/project-crypto-exchange">Download on CurseForge</a></strong>
 </p>
 
 > [!IMPORTANT]
@@ -43,14 +47,14 @@ From a ProjectE Transmutation Table or Tablet, exchange EMC for in-game USDT, tr
 | Forge | **47.0.47 or newer in the 47.x series**. The project builds against **47.4.28**. |
 | Java | **17** |
 | ProjectE | A Forge build for Minecraft 1.20.1 with mod version **1.0.1 or newer, below 2**. The development dependency is **PE1.0.1**. |
-| Project Crypto Exchange | **1.0.0** · `projecte_crypto-1.0.0.jar` |
+| Project Crypto Exchange | **1.0.1** · `projecte_crypto-1.0.1.jar` |
 
 Download dependencies from [Forge for Minecraft 1.20.1][forge] and [ProjectE on CurseForge][projecte]. Select files for **Minecraft 1.20.1**. Install ProjectE separately.
 
 ### Client and singleplayer
 
 1. Use a Minecraft 1.20.1 Forge profile.
-2. Place the ProjectE JAR and `projecte_crypto-1.0.0.jar` in the profile’s `mods/` directory.
+2. Place the ProjectE JAR and `projecte_crypto-1.0.1.jar` in the profile’s `mods/` directory.
 3. Start the profile and load a world. The integrated server manages the balances and receives market data for that world.
 4. Open a **Transmutation Table** or **Transmutation Tablet**. Click **Exchange** below the lower-left edge of the ProjectE window.
 
@@ -158,7 +162,8 @@ For example, admins can inspect a player with `/projecte_crypto inspect Alex`. A
 | --- | --- |
 | [Command reference](docs/COMMANDS.md) | All registered commands, syntax, examples, permissions and argument rules |
 | [Architecture and configuration](docs/ARCHITECTURE.md) | Market services, protocol, journal, recovery, data paths and build layout |
-| [Release notes](docs/releases/1.0.0.md) | Release 1.0.0 notes in English and Russian |
+| [Release notes](docs/releases/1.0.1.md) | Version 1.0.1 notes in English and Russian |
+| [Version 1.0.0 archive](docs/releases/1.0.0.md) | Notes for the original release |
 | [Changelog](CHANGELOG.md) | Released changes |
 | [Contributing](CONTRIBUTING.md) | Development setup and verification tasks |
 | [Security](SECURITY.md) | Private reporting and server data handling |

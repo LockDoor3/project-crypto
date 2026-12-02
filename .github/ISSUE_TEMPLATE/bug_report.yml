@@ -11,7 +11,7 @@ body:
     attributes:
       label: Versions
       description: Include the mod, Minecraft, Forge and ProjectE versions.
-      placeholder: "Project Crypto Exchange 1.0.0, Minecraft 1.20.1, Forge 47.4.28, ProjectE PE1.0.1"
+      placeholder: "Project Crypto Exchange 1.0.1, Minecraft 1.20.1, Forge 47.4.28, ProjectE PE1.0.1"
     validations:
       required: true
   - type: dropdown

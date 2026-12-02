@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/Minecraft-1.20.1-4D7C36?style=flat-square" alt="Minecraft 1.20.1">
   <img src="https://img.shields.io/badge/Forge-47.x-E09542?style=flat-square" alt="Forge 47.x">
   <img src="https://img.shields.io/badge/Java-17-C55530?style=flat-square" alt="Java 17">
-  <img src="https://img.shields.io/badge/Version-1.0.0-8652C7?style=flat-square" alt="Version 1.0.0">
+  <img src="https://img.shields.io/badge/Version-1.0.1-8652C7?style=flat-square" alt="Version 1.0.1">
   <img src="https://img.shields.io/badge/License-MIT-238357?style=flat-square" alt="MIT License">
   <img src="https://img.shields.io/badge/Requires-ProjectE-008C8C?style=flat-square" alt="Requires ProjectE">
 </p>
@@ -43,14 +43,14 @@
 | Forge | **От 47.0.47 в ветке 47.x**. В сборке проекта используется **47.4.28**. |
 | Java | **17** |
 | ProjectE | Версия **от 1.0.1, ниже 2** для Minecraft 1.20.1 и Forge. В разработке используется **PE1.0.1**. |
-| Project Crypto Exchange | **1.0.0** · `projecte_crypto-1.0.0.jar` |
+| Project Crypto Exchange | **1.0.1** · `projecte_crypto-1.0.1.jar` |
 
 Скачай зависимости со страниц [Forge для Minecraft 1.20.1][forge] и [ProjectE на CurseForge][projecte]. Выбирай файлы для **Minecraft 1.20.1**. ProjectE устанавливается отдельно.
 
 ### Клиент и одиночный мир
 
 1. Выбери профиль Minecraft 1.20.1 с Forge.
-2. Помести JAR ProjectE и `projecte_crypto-1.0.0.jar` в папку `mods/` профиля.
+2. Помести JAR ProjectE и `projecte_crypto-1.0.1.jar` в папку `mods/` профиля.
 3. Запусти профиль и открой мир. Встроенный сервер ведёт балансы мира и получает рыночные данные.
 4. Открой **Transmutation Table** или **Transmutation Tablet**. Нажми **«Биржа»** под нижним левым краем окна ProjectE.
 
@@ -158,7 +158,8 @@ Binance даёт данные спота и USD-M фьючерсов, включ
 | --- | --- |
 | [Справочник команд](docs/COMMANDS_RU.md) | Все команды, синтаксис, аргументы, примеры и права |
 | [Архитектура и настройки](docs/ARCHITECTURE.md) | Рыночные сервисы, сеть, журнал, восстановление и сборка |
-| [Заметки к релизу](docs/releases/1.0.0.md) | Релиз 1.0.0 на английском и русском |
+| [Заметки к релизу](docs/releases/1.0.1.md) | Версия 1.0.1 на английском и русском |
+| [Архив версии 1.0.0](docs/releases/1.0.0.md) | Заметки к первому релизу |
 | [История версий](CHANGELOG.md) | Изменения релизов |
 | [Участие в разработке](CONTRIBUTING.md) | Окружение разработки и доступные проверки |
 | [Безопасность](SECURITY.md) | Приватные сообщения об уязвимостях и работа с данными |

@@ -15,7 +15,6 @@ import static com.sss.projectecrypto.client.ExchangeTheme.*;
 final class ExchangeField extends EditBox {
     private final Font font;
     private final Component hint;
-    private final boolean modernStyle;
     private final Supplier<ModernExchangeFont> modernFont;
     private final DoubleSupplier speed;
     private long updated = System.nanoTime();
@@ -27,12 +26,11 @@ final class ExchangeField extends EditBox {
     private java.util.function.BooleanSupplier invalid = () -> false;
     private String observedValue;
 
-    ExchangeField(Font font, Area box, Component hint, boolean modernStyle,
+    ExchangeField(Font font, Area box, Component hint,
                   Supplier<ModernExchangeFont> modernFont, DoubleSupplier speed) {
         super(font, box.x(), box.y(), box.width(), box.height(), hint);
         this.font = font;
         this.hint = hint;
-        this.modernStyle = modernStyle;
         this.modernFont = modernFont;
         this.speed = speed;
         setBordered(false);
@@ -63,15 +61,11 @@ final class ExchangeField extends EditBox {
         var box = new Area(getX(), getY(), getWidth(), getHeight());
         boolean error = invalid.getAsBoolean();
         int valueColor = error ? RED : TEXT;
-        if (error) pixelFrame(graphics, box, RED, modernStyle ? CHART : 0xff000000);
+        if (error) pixelFrame(graphics, box, RED, CHART);
         else if (information) {
             rounded(graphics, box, 5, LINE);
             rounded(graphics, box.inset(1), 4, 0xff171b31);
-        } else if (modernStyle) frame(graphics, box);
-        else {
-            graphics.fill(box.x(), box.y(), box.right(), box.bottom(), isFocused() ? TEXT : 0xffa0a0a0);
-            graphics.fill(box.x() + 1, box.y() + 1, box.right() - 1, box.bottom() - 1, 0xff000000);
-        }
+        } else frame(graphics, box);
 
         int y = box.y() + (box.height() - 9) / 2;
         int x = box.x() + 5;
@@ -95,7 +89,7 @@ final class ExchangeField extends EditBox {
                 if (mark != caret && isFocused()) {
                     int first = x + measure(face, value.substring(scroll, Math.min(mark, caret)));
                     int last = x + measure(face, value.substring(scroll, Math.max(mark, caret)));
-                    graphics.fill(first, y - 1, Math.max(first + 1, last), y + 10, 0xff483474);
+                    graphics.fill(first, y - 1, Math.max(first + 1, last), y + 10, themed(0xff483474));
                 }
                 draw(graphics, face, value.substring(scroll, end), x, y, inner + 1, valueColor);
             }

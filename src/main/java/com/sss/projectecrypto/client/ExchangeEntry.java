@@ -28,7 +28,7 @@ public final class ExchangeEntry {
         int buttonWidth = Math.min(screen.getXSize(), Math.round(Math.max(42, client.font.width(name) + 12) * 1.5F));
         int buttonHeight = Math.min(18, screen.height - bottom);
         if (buttonHeight <= 0) return;
-        var button = new Button(left, bottom, buttonWidth, buttonHeight, name,
+        var button = new Button(left, bottom + 2, buttonWidth, buttonHeight, name,
                 ignored -> client.setScreen(new ExchangeScreen(screen)), narration -> narration.get()) {
             @Override public void renderString(GuiGraphics graphics, Font font, int color) {
                 graphics.flush();

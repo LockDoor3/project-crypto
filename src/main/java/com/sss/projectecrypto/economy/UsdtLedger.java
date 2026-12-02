@@ -81,7 +81,7 @@ public final class UsdtLedger implements AutoCloseable {
     private final Clock clock;
     private final Map<UUID, Balance> balances = new HashMap<>();
     private final Map<UUID, TradingStats> statistics = new HashMap<>();
-    record HistoryRow(Entry entry, boolean alternate, MarketAsset asset) {}
+    record HistoryRow(Entry entry, boolean alternate, MarketAsset asset, BigDecimal turnover, BigDecimal signedQuantity) {}
 
     private final Map<UUID, ArrayDeque<HistoryRow>> history = new HashMap<>();
     private final Map<UUID, BigDecimal> historyProfit = new HashMap<>();
@@ -759,8 +759,8 @@ public final class UsdtLedger implements AutoCloseable {
             var oldId = update.removePosition();
             var previous = oldId != null ? futures.position(entry.player(), oldId)
                     : entry.operation() == Operation.FUT_INCREASE ? futures.position(entry.player(), next.id()) : null;
-            if (next != null || previous != null) statistics.computeIfAbsent(entry.player(), unused -> new TradingStats())
-                    .futures(entry, next, previous);
+            BigDecimal turnover = next == null && previous == null ? null
+                    : statistics.computeIfAbsent(entry.player(), unused -> new TradingStats()).futures(entry, next, previous);
             if (previous != null && (entry.operation() == Operation.FUT_CLOSE
                     || entry.operation() == Operation.FUT_AUTO_CLOSE || entry.operation() == Operation.FUT_LIQUIDATE)) {
                 historyProfit.put(entry.id(), entry.amount().subtract(previous.margin()));
@@ -774,7 +774,14 @@ public final class UsdtLedger implements AutoCloseable {
                 addUserOperation(entry);
             }
             if (entry.operation() != Operation.FUT_TRAIL) {
-                addHistory(entry.player(), entry, asset);
+                var traded = next == null ? previous : next;
+                BigDecimal quantity = null;
+                if (turnover != null) {
+                    quantity = traded.quantity();
+                    if (entry.operation() == Operation.FUT_INCREASE) quantity = quantity.subtract(previous.quantity());
+                    if (traded.side() == FuturesPosition.Side.SHORT) quantity = quantity.negate();
+                }
+                addHistory(entry.player(), entry, asset, turnover, quantity);
             }
             return;
         }
@@ -879,12 +886,12 @@ public final class UsdtLedger implements AutoCloseable {
         }
     }
 
-    private void addHistory(UUID player, Entry entry) { addHistory(player, entry, null); }
+    private void addHistory(UUID player, Entry entry) { addHistory(player, entry, null, null, null); }
 
-    private void addHistory(UUID player, Entry entry, MarketAsset asset) {
+    private void addHistory(UUID player, Entry entry, MarketAsset asset, BigDecimal turnover, BigDecimal signedQuantity) {
         ArrayDeque<HistoryRow> recent = history.computeIfAbsent(player, unused -> new ArrayDeque<>());
         var newest = recent.peekFirst();
-        recent.addFirst(new HistoryRow(entry, newest != null && !newest.alternate(), asset));
+        recent.addFirst(new HistoryRow(entry, newest != null && !newest.alternate(), asset, turnover, signedQuantity));
         if (recent.size() > HISTORY_LIMIT) {
             historyProfit.remove(recent.removeLast().entry().id());
         }
